@@ -242,6 +242,9 @@ Using SPI-FD Transport, running at 40MHz, connected to a 2.4GHz network over the
 
 ### 1.4 ESP32-C2 as Co-Processor
 
+> [!NOTE]
+> Here, the ESP32-C2 is operating with Bluetooth disabled to maximise memory for Wi-Fi. See [this guide](c2_optimization_bt_wifi.md) for operating the ESP32-C2 with both Wi-Fi and the Bluetooth Controller enabled.
+
 ```
 # Let P4 know, C2 is attached as slave
 CONFIG_SLAVE_IDF_TARGET_ESP32C2=y

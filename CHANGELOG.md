@@ -1,5 +1,10 @@
 # Unreleased - Main Branch
 
+- switched to single SPI-Full Duplex queue for Tx and Rx on ESP32-C2 to reduce memory pressure
+- added documentation on how to enable Bluetooth and Wi-Fi on ESP32-C2
+  - reduced mempool and buffer sizes to fit Bluetooth
+  - this will reduce Wi-Fi throughput compared to a Wi-Fi only ESP32-C2 (standard ESP-Hosted configuration)
+
 # Releases
 
 # $${\color{green} \text{2.12.11}}$$
