@@ -1131,9 +1131,10 @@ static bool wifi_is_provisioned(void)
 		return false;
 	}
 
-	ESP_LOGI(TAG, "SSID: %s", wifi_cfg.sta.ssid);
+	ESP_LOGI(TAG, "SSID: %.*s",
+			(int)sizeof(wifi_cfg.sta.ssid), (const char *)wifi_cfg.sta.ssid);
 
-	if (strlen((const char *) wifi_cfg.sta.ssid)) {
+	if (strnlen((const char *)wifi_cfg.sta.ssid, sizeof(wifi_cfg.sta.ssid))) {
 		ESP_LOGI(TAG, "Wifi provisioned");
 		return true;
 	}

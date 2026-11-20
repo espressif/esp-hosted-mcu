@@ -138,7 +138,7 @@
       ntfy_payload->resp = FAILURE;                                             \
       return ESP_OK;                                                            \
     }                                                                           \
-    dest.len = min(max_len,strlen((char*)src)+1);                                 \
+    dest.len = min(max_len,strnlen((const char *)src, max_len)+1);              \
   }
 
 #define RPC_REQ_COPY_BYTES(dest, src, num_bytes)                                \
@@ -155,7 +155,7 @@
       resp_payload->resp = FAILURE;                                             \
       return ESP_OK;                                                            \
     }                                                                           \
-    dest.len = min(max_len,strlen((char*)src)+1);                                 \
+    dest.len = min(max_len,strnlen((const char *)src, max_len)+1);              \
   }
 
 #define RPC_RESP_COPY_BYTES_SRC_UNCHECKED(dest, src, num)                       \
@@ -184,7 +184,7 @@
       ESP_LOGE(TAG, "%s:%u Failed to duplicate bytes\n",__func__,__LINE__);     \
       return FAILURE;                                                           \
     }                                                                           \
-    dest.len = min(max_len,strlen((char*)src)+1);                                 \
+    dest.len = min(max_len,strnlen((const char *)src, max_len)+1);              \
   }
 
 #define RPC_COPY_BYTES(dest, src, num)                                          \

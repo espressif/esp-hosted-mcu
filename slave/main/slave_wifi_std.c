@@ -671,7 +671,7 @@ esp_err_t req_wifi_connect(Rpc *req, Rpc *resp, void *priv_data)
 		return ESP_OK;
 	}
 
-	if (strlen((char*)wifi_cfg.sta.ssid) == 0) {
+	if (strnlen((const char *)wifi_cfg.sta.ssid, sizeof(wifi_cfg.sta.ssid)) == 0) {
 		ESP_LOGE(TAG, "No SSID configured, cannot connect");
 		resp_payload->resp = ESP_ERR_WIFI_SSID;
 		return ESP_OK;
@@ -770,10 +770,11 @@ esp_err_t req_wifi_set_config(Rpc *req, Rpc *resp, void *priv_data)
 		WifiStaConfig * p_c_sta = req_payload->cfg->sta;
 		RPC_RET_FAIL_IF(!req_payload->cfg->sta);
 		RPC_REQ_COPY_STR(p_a_sta->ssid, p_c_sta->ssid, SSID_LENGTH);
-		if (strlen((char*)p_a_sta->ssid))
-			ESP_LOGI(TAG, "STA set config: SSID:%s", p_a_sta->ssid);
+		if (strnlen((const char *)p_a_sta->ssid, sizeof(p_a_sta->ssid)))
+			ESP_LOGI(TAG, "STA set config: SSID:%.*s",
+					(int)sizeof(p_a_sta->ssid), (const char *)p_a_sta->ssid);
 		RPC_REQ_COPY_STR(p_a_sta->password, p_c_sta->password, PASSWORD_LENGTH);
-		if (strlen((char*)p_a_sta->password))
+		if (strnlen((const char *)p_a_sta->password, sizeof(p_a_sta->password)))
 			ESP_LOGD(TAG, "STA: password:xxxxxxxx");
 		p_a_sta->scan_method = p_c_sta->scan_method;
 		p_a_sta->bssid_set = p_c_sta->bssid_set;

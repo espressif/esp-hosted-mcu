@@ -1,5 +1,6 @@
 # Unreleased - Main Branch
 
+- slave: fix -Werror=stringop-overread when copying or inspecting Wi-Fi SSID and password fields by replacing unbounded strlen with strnlen (and %s with %.*s) to honor ESP-IDF's nonstring attribute.
 - switched to single SPI-Full Duplex queue for Tx and Rx on ESP32-C2 to reduce memory pressure
 - added documentation on how to enable Bluetooth and Wi-Fi on ESP32-C2
   - reduced mempool and buffer sizes to fit Bluetooth
