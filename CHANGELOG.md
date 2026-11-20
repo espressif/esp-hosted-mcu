@@ -4,8 +4,54 @@
 - added documentation on how to enable Bluetooth and Wi-Fi on ESP32-C2
   - reduced mempool and buffer sizes to fit Bluetooth
   - this will reduce Wi-Fi throughput compared to a Wi-Fi only ESP32-C2 (standard ESP-Hosted configuration)
+- host: `hosted_thread_cancel()` frees the static TCB and PSRAM stack when `CONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM` is enabled. `xTaskCreateStatic()` leaves those buffers allocated, so the thread handle now keeps them
+  - cancel suspends the task and waits until it is no longer running, then deletes it and frees both allocations. This is required on SMP, where the task can still be executing on another core
 
 # Releases
+
+# $${\color{green} \text{2.13.1}}$$
+
+- when using SDIO Streaming mode, pre-allocate required Rx buffers on host to prevent transport failures due to failure to allocate memory during run-time
+  - transport is halted if there is not enough memory to pre-allocate the required Rx buffers
+  - required size of Rx buffers on host is set by the number of SDIO Tx buffers on the co-processor
+- added Kconfig option to disable Rx double buffering on host to save heap memory in SDIO Streaming Mode if required
+- host SPI-HD: report a Tx byte-count desync once as `ESP_HOSTED_EVENT_TRANSPORT_FAILURE` instead of logging it forever
+- slave SPI-HD: act on host power-save flags only after the length and checksum checks. A corrupted frame could reset the Tx byte count and stall host rx
+- host: stop the RPC threads before `esp_hosted_deinit()` frees the queues and semaphores they wait on. This removes a heap corruption on every deinit, and a stuck lock when a thread was deleted while it held one
+
+# $${\color{green} \text{2.13.0}}$$
+
+- remove the use of `strlen` in RPC calls to data that are not C strings in STA and AP configs
+- do OTA using `OTA_WITH_SEQUENTIAL_WRITES` instead of `OTA_SIZE_UNKNOWN`. This removes the pause at start of OTA (pause while erasing flash partition) giving a 'smoother' OTA experience
+- remove C99 formatting features (`%z`) not supported by Newlib Nano library
+- add support for 128 byte L2 cache line size
+  - host transport size is now set to 1536 bytes
+  - older co-processors with transport size of 1600 bytes (SPI, UART transports) can still operate with new host code
+  - update the co-processors to reduce the transport size to 1536 bytes, saving some memory
+
+# $${\color{green} \text{2.12.13}}$$
+
+- host: protected access to sync and async response tables and uid incrementing with mutex locks
+- co-processor: added Tx retry and statistic counters for AP interface. Corrected STA interface to only retry on `ESP_ERR_NO_MEM`.
+- co-processor: added Kconfig setting for number of Tx retries, default changed from 1 retry to 5.
+- make co-processor BT controller `init()` and `enable()` idempotent
+- bugfix: drop received HCI packet if host BT stack is not yet ready
+  - this can happen when host is in deep sleep, and co-processor receives a HCI packet
+- added extern "C" linkage guards around public headers
+- bugfix: check that sync semaphore is valid before attempting to destroy it
+- added `app_update` component to build co-processor with master branch
+- fixed using PSRAM as mempool buffers for SPI-FD and SPI-HD transports
+- used queue sizes from Kconfig for tx/rx queues in SPI-FD driver
+- bugfix: changed `#ifdef H_PEER_DATA_TRANSFER` to `#if H_PEER_DATA_TRANSFER` to fix build errors when Peer Data Transfer feature is disabled.
+- fixed transport restart for SPI-HD and UART transports
+- fixed RPC response parse failures being reported as success, which could crash the host in `esp_wifi_sta_get_ap_info()`
+- fixed RPC serial reassembly stalling the RX datapath when an RPC handler is slow
+
+
+# $${\color{green} \text{2.12.12}}$$
+
+- fixed sdio incorrect identification of all-ones bus read
+- removed memory leaks caused by mempool
 
 # $${\color{green} \text{2.12.11}}$$
 

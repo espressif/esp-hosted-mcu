@@ -68,7 +68,7 @@ void * hosted_memcpy(void* dest, const void* src, uint32_t size)
 		if (!dest)
 			ESP_LOGE(TAG, "%s:%u dest is NULL\n", __func__, __LINE__);
 		if (!src)
-			ESP_LOGE(TAG, "%s:%u dest is NULL\n", __func__, __LINE__);
+			ESP_LOGE(TAG, "%s:%u src is NULL\n", __func__, __LINE__);
 
 		assert(dest);
 		assert(src);
@@ -125,18 +125,23 @@ void *hosted_realloc(void *mem, size_t newsize)
 	return realloc(mem, newsize);
 }
 
+/* DMA memory requires the size to be a multiple of the alignment for
+ * proper operation */
 void *hosted_malloc_align(size_t size, size_t align)
 {
 	void *ptr = NULL;
 
+	// adjust size to match alignment
+	size_t actual_size = ((size + align - 1) / align) * align;
+
 #if CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM
 	/* On targets where GDMA can reach PSRAM through cache (e.g. ESP32-P4),
 	 * prefer DMA-capable SPIRAM to preserve scarce internal RAM. */
-	ptr = heap_caps_aligned_alloc(align, size,
+	ptr = heap_caps_aligned_alloc(align, actual_size,
 			MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
 #endif
 	if (!ptr) {
-		ptr = heap_caps_aligned_alloc(align, size,
+		ptr = heap_caps_aligned_alloc(align, actual_size,
 				MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
 	}
 	return ptr;
@@ -149,7 +154,12 @@ void hosted_free_align(void* ptr)
 
 void hosted_init_hook(void)
 {
-	/* This is hook to initialize port specific contexts, if any */
+#if defined(CONFIG_FREERTOS_HZ)
+	if (CONFIG_FREERTOS_HZ < H_EXPECTED_FREERTOS_HZ) {
+		ESP_EARLY_LOGW(TAG, "CONFIG_FREERTOS_HZ is %d, ESP-Hosted recommended %d, to avoid bus level jitters",
+				CONFIG_FREERTOS_HZ, H_EXPECTED_FREERTOS_HZ);
+	}
+#endif
 }
 
 
@@ -172,6 +182,8 @@ void *hosted_thread_create(const char *tname, uint32_t tprio, uint32_t tstack_si
 	}
 
 #if H_DFLT_TASK_FROM_SPIRAM
+	(void)task_created;
+
 	StaticTask_t *task_buffer = heap_caps_calloc(1, sizeof(StaticTask_t), MALLOC_CAP_INTERNAL);
 	if (!task_buffer) {
 		ESP_LOGE(TAG, "Failed to allocate task buffer");
@@ -186,17 +198,19 @@ void *hosted_thread_create(const char *tname, uint32_t tprio, uint32_t tstack_si
 		return NULL;
 	}
 
-	task_created = pdTRUE;
-	*thread_handle = xTaskCreateStatic((void (*)(void *))start_routine, tname, tstack_size, sr_arg, tprio, thread_stack, task_buffer);
-	if (!*thread_handle) {
+	thread_handle->task = xTaskCreateStatic((void (*)(void *))start_routine, tname, tstack_size, sr_arg, tprio, thread_stack, task_buffer);
+	if (!thread_handle->task) {
+		ESP_LOGE(TAG, "Failed to create thread: %s\n", tname);
 		heap_caps_free(thread_stack);
 		heap_caps_free(task_buffer);
-		task_created = pdFALSE;
+		HOSTED_FREE(thread_handle);
+		return NULL;
 	}
+	thread_handle->tcb = task_buffer;
+	thread_handle->stack = thread_stack;
 #else
-	task_created = xTaskCreate((void (*)(void *))start_routine, tname, tstack_size, sr_arg, tprio, thread_handle);
-#endif
-	if (!(*thread_handle)) {
+	task_created = xTaskCreate((void (*)(void *))start_routine, tname, tstack_size, sr_arg, tprio, &thread_handle->task);
+	if (!(thread_handle->task)) {
 		ESP_LOGE(TAG, "Failed to create thread: %s\n", tname);
 		HOSTED_FREE(thread_handle);
 		return NULL;
@@ -207,25 +221,59 @@ void *hosted_thread_create(const char *tname, uint32_t tprio, uint32_t tstack_si
 		HOSTED_FREE(thread_handle);
 		return NULL;
 	}
+#endif
 
 	return thread_handle;
 }
 
+/* NOTE: Must not be called from the thread being cancelled. */
 int hosted_thread_cancel(void *thread_handle)
 {
-	//int ret = RET_OK;
-	thread_handle_t *thread_hdl = NULL;
+	thread_handle_t *thread_hdl = (thread_handle_t *)thread_handle;
 
-	if (!thread_handle) {
+	if (!thread_hdl || !thread_hdl->task) {
 		ESP_LOGE(TAG, "Invalid thread handle\n");
 		return RET_INVALID;
 	}
 
-	thread_hdl = (thread_handle_t *)thread_handle;
-
-	vTaskDelete(*thread_hdl);
-
-	HOSTED_FREE(thread_handle);
+#if H_DFLT_TASK_FROM_SPIRAM
+	/* This API cannot safely cancel its own currently-running task. */
+	if (thread_hdl->task == xTaskGetCurrentTaskHandle()) {
+		return RET_INVALID;
+	}
+	/* The suspend/wait is necessary on SMP targets: freeing a PSRAM
+	 * stack immediately after vTaskDelete() is unsafe if the target
+	 * was still executing on another core. The other core usually
+	 * switches away within a tick; 100 ms is a generous bound. */
+	vTaskSuspend(thread_hdl->task);
+	const TickType_t wait_start = xTaskGetTickCount();
+	const TickType_t wait_ticks = pdMS_TO_TICKS(100);
+	for (;;) {
+		BaseType_t on_core = pdFALSE;
+		for (BaseType_t c = 0; c < configNUMBER_OF_CORES; c++) {
+			if (xTaskGetCurrentTaskHandleForCore(c) == thread_hdl->task) {
+				on_core = pdTRUE;
+				break;
+			}
+		}
+		if (!on_core) {
+			break;
+		}
+		if ((xTaskGetTickCount() - wait_start) >= wait_ticks) {
+			ESP_LOGE(TAG, "Timed out waiting for thread to suspend\n");
+			/* Leave the task runnable: its stack must not be freed. */
+			vTaskResume(thread_hdl->task);
+			return RET_FAIL_TIMEOUT;
+		}
+		taskYIELD();
+	}
+	vTaskDelete(thread_hdl->task);
+	heap_caps_free(thread_hdl->stack);
+	heap_caps_free(thread_hdl->tcb);
+#else
+	vTaskDelete(thread_hdl->task);
+#endif
+	HOSTED_FREE(thread_hdl);
 	return RET_OK;
 }
 

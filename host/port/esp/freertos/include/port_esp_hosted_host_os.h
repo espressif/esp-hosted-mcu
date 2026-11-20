@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2015-2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2015-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -20,6 +20,8 @@
 
 #include "port_esp_hosted_host_config.h"
 #include "esp_hosted_os_abstraction.h"
+#include "esp_hosted_transport.h"
+#include "esp_hosted_header.h"
 #include "esp_timer.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
@@ -32,8 +34,7 @@ ESP_EVENT_DECLARE_BASE(WIFI_EVENT);
 
 #include "esp_dma_utils.h"
 
-#define MAX_PAYLOAD_SIZE (MAX_TRANSPORT_BUFFER_SIZE-H_ESP_PAYLOAD_HEADER_OFFSET)
-
+#define MAX_PAYLOAD_SIZE (MAX_TRANSPORT_BUFFER_SIZE - H_ESP_PAYLOAD_HEADER_OFFSET)
 
 typedef enum {
 	H_TIMER_TYPE_ONESHOT = 0,
@@ -44,7 +45,6 @@ typedef enum {
 #define HOSTED_BLOCKING                              -1
 #define HOSTED_NON_BLOCKING                          0
 
-#define thread_handle_t                              TaskHandle_t
 #define queue_handle_t                               QueueHandle_t
 #define semaphore_handle_t                           SemaphoreHandle_t
 #define mutex_handle_t                               SemaphoreHandle_t
@@ -65,7 +65,17 @@ typedef enum {
 #define DFLT_TASK_STACK_SIZE                         (5*1024)
 #define DFLT_TASK_PRIO                               23
 
-
+/* defined as a struct to keep track of statically allocated tcb and stack
+ * from SPIRAM.
+ * Buffers given to xTaskCreateStatic(): TCB in internal RAM, stack in SPIRAM.
+ * Kept so that hosted_thread_cancel() can free them. */
+typedef struct {
+	TaskHandle_t task;
+#if H_DFLT_TASK_FROM_SPIRAM
+	StaticTask_t *tcb;
+	StackType_t  *stack;
+#endif
+} thread_handle_t;
 
 #define H_GPIO_MODE_DEF_DISABLE         (0)
 #define H_GPIO_MODE_DEF_INPUT           (BIT0)    ///< bit mask for input
@@ -93,6 +103,13 @@ enum {
 #define HOSTED_MEM_ALIGNMENT_4      4
 #define HOSTED_MEM_ALIGNMENT_32     32
 #define HOSTED_MEM_ALIGNMENT_64     64
+#define HOSTED_MEM_ALIGNMENT_128    128
+
+#if H_CACHE_L2_CACHE_LINE_128B
+#define HOSTED_MEM_ALIGNMENT        HOSTED_MEM_ALIGNMENT_128
+#else
+#define HOSTED_MEM_ALIGNMENT        HOSTED_MEM_ALIGNMENT_64
+#endif
 
 /** Enumeration **/
 enum hardware_type_e {

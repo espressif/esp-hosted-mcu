@@ -78,7 +78,12 @@ static const char *TAG = "co-pro-main";
 #define TO_HOST_QUEUE_SIZE               10
 
 #define ETH_DATA_LEN                     1500
-#define MAX_WIFI_STA_TX_RETRY            2
+
+#if defined(CONFIG_ESP_HOSTED_WIFI_TX_NUM_RETRY)
+#define MAX_WIFI_TX_RETRY                CONFIG_ESP_HOSTED_WIFI_TX_NUM_RETRY
+#else
+#define MAX_WIFI_TX_RETRY                5
+#endif
 
 volatile uint8_t datapath = 0;
 volatile uint8_t station_connected = 0;
@@ -100,7 +105,6 @@ static protocomm_t *pc_pserial;
 SemaphoreHandle_t host_reset_sem;
 
 static struct rx_data {
-	uint8_t valid;
 	uint16_t cur_seq_no;
 	int len;
 	uint8_t data[8192];
@@ -271,6 +275,10 @@ esp_err_t wlan_ap_rx_callback(void *buffer, uint16_t len, void *eb)
 
 	if (send_to_host_queue(&buf_handle, PRIO_Q_OTHERS))
 		goto DONE;
+
+#if ESP_PKT_STATS
+	pkt_stats.ap_sh_in++;
+#endif
 
 	return ESP_OK;
 
@@ -536,13 +544,6 @@ static void process_serial_rx_pkt(uint8_t *buf)
 
 	ESP_HEXLOGV("serial_rx", payload, payload_len, 32);
 
-	while (r.valid)
-	{
-		ESP_LOGI(TAG,"More segment: %u curr seq: %u header seq: %u\n",
-			header->flags & MORE_FRAGMENT, r.cur_seq_no, header->seq_num);
-		vTaskDelay(10);
-	}
-
 	if (!r.len) {
 		/* New Buffer */
 		r.cur_seq_no = le16toh(header->seq_num);
@@ -550,9 +551,9 @@ static void process_serial_rx_pkt(uint8_t *buf)
 
 	if (header->seq_num != r.cur_seq_no) {
 		/* Sequence number mismatch */
-		r.valid = 1;
-		ESP_LOGV(TAG, "Final Frag: r.valid=1");
 		parse_protobuf_req();
+		r.len = 0;
+		r.cur_seq_no = 0;
 		return;
 	}
 
@@ -560,12 +561,18 @@ static void process_serial_rx_pkt(uint8_t *buf)
 	r.len += min(payload_len, rem_buff_size);
 
 	if (!(header->flags & MORE_FRAGMENT)) {
-		/* Received complete buffer */
-		r.valid = 1;
-		ESP_LOGV(TAG, "no frag case: r.valid=1");
+		/* Complete buffer: the enqueue copies it, so `r` is reusable on return. */
 		parse_protobuf_req();
+		r.len = 0;
+		r.cur_seq_no = 0;
 	}
 }
+
+#define CHECK_TLV_LEN(tag_len, expected_len, string)                    \
+    if (tag_len != expected_len) {                                      \
+        ESP_LOGE(TAG, "bad %s tag_len %u", string, tag_len);            \
+        break;                                                          \
+    }
 
 static int host_to_slave_reconfig(uint8_t *evt_buf, uint16_t len)
 {
@@ -586,20 +593,33 @@ static int host_to_slave_reconfig(uint8_t *evt_buf, uint16_t len)
 	}
 
 	while (len_left) {
+		if (len_left < 3) {
+			// remaining length is too short for a TLV (minimum is 3 bytes)
+			ESP_LOGW(TAG, "remaining data length is too short for a TLV: skipping remaining data");
+			break;
+		}
 		tag_len = *(pos + 1);
+		if (len_left < (tag_len + 2)) {
+			// mismatch between packet length and TLV length
+			ESP_LOGW(TAG, "mismatch between INIT data length and TLV length: skipping remaining data");
+			break;
+		}
 
 		if (*pos == HOST_CAPABILITIES) {
+			CHECK_TLV_LEN(tag_len, LENGTH_1_BYTE, "HOST_CAPABILITIES");
 
-			ESP_LOGI(TAG, "Host capabilities: %2x", *pos);
+			ESP_LOGI(TAG, "Host capabilities: %2x", *(pos + 2));
 
 		} else if (*pos == RCVD_ESP_FIRMWARE_CHIP_ID) {
+			CHECK_TLV_LEN(tag_len, LENGTH_1_BYTE, "RCVD_ESP_FIRMWARE_CHIP_ID");
 
-			if (CONFIG_IDF_FIRMWARE_CHIP_ID != *(pos+2)) {
+			if (CONFIG_IDF_FIRMWARE_CHIP_ID != *(pos + 2)) {
 				ESP_LOGE(TAG, "Chip id returned[%u] doesn't match with chip id sent[%u]",
 						*(pos+2), CONFIG_IDF_FIRMWARE_CHIP_ID);
 			}
 
 		} else if (*pos == SLV_CONFIG_TEST_RAW_TP) {
+			CHECK_TLV_LEN(tag_len, LENGTH_1_BYTE, "SLV_CONFIG_TEST_RAW_TP");
 #if TEST_RAW_TP
 			switch (*(pos + 2)) {
 
@@ -628,6 +648,7 @@ static int host_to_slave_reconfig(uint8_t *evt_buf, uint16_t len)
 				ESP_LOGW(TAG, "Host requested raw throughput testing, but not enabled in slave");
 #endif
 		} else if (*pos == SLV_CONFIG_THROTTLE_HIGH_THRESHOLD) {
+			CHECK_TLV_LEN(tag_len, LENGTH_1_BYTE, "SLV_CONFIG_THROTTLE_HIGH_THRESHOLD");
 
 			slv_cfg_g.throttle_high_threshold = *(pos + 2);
 			ESP_LOGI(TAG, "ESP<-Host wifi flow ctl start thres [%u%%]",
@@ -640,10 +661,29 @@ static int host_to_slave_reconfig(uint8_t *evt_buf, uint16_t len)
 			}
 
 		} else if (*pos == SLV_CONFIG_THROTTLE_LOW_THRESHOLD) {
+			CHECK_TLV_LEN(tag_len, LENGTH_1_BYTE, "SLV_CONFIG_THROTTLE_LOW_THRESHOLD");
 
 			slv_cfg_g.throttle_low_threshold = *(pos + 2);
 			ESP_LOGI(TAG, "ESP<-Host wifi flow ctl clear thres [%u%%]",
 					slv_cfg_g.throttle_low_threshold);
+
+		} else if (*pos == SLV_CONFIG_SET_TRANSFER_SIZE) {
+			CHECK_TLV_LEN(tag_len, LENGTH_4_BYTE, "SLV_CONFIG_SET_TRANSFER_SIZE");
+			if (if_context && if_context->if_ops && if_context->if_ops->set_transfer_size) {
+				uint32_t transfer_size =
+					(uint32_t)(*(pos + 2)) +
+					((uint32_t)(*(pos + 3)) << 8) +
+					((uint32_t)(*(pos + 4)) << 16) +
+					((uint32_t)(*(pos + 5)) << 24);
+				if (if_context->if_ops->set_transfer_size(transfer_size) == ESP_OK) {
+					ESP_LOGI(TAG, "Transfer size set to %" PRIu32, transfer_size);
+				} else {
+					ESP_LOGW(TAG, "Failed to set transfer size to %" PRIu32, transfer_size);
+				}
+			} else {
+				// assume if_context && if_context->if_ops are valid (usual case)
+				ESP_LOGE(TAG, "Transport does not implement op: cannot set transfer size");
+			}
 
 		} else {
 
@@ -681,15 +721,38 @@ static void process_priv_pkt(uint8_t *payload, uint16_t payload_len)
 	}
 }
 
+#ifdef CONFIG_ESP_HOSTED_CP_WIFI
+static inline int wifi_tx_with_retry(wifi_interface_t wifi_if, uint8_t *payload,
+		uint16_t payload_len)
+{
+	int ret = 0;
+
+#ifdef CONFIG_ESP_HOSTED_WIFI_TX_RETRY_ENABLED
+	uint16_t retry = 0;
+
+	do {
+		ret = esp_wifi_internal_tx(wifi_if, payload, payload_len);
+		// only retry if err is ESP_ERR_NO_MEM. Other errors are not Tx related
+		if (ret != ESP_ERR_NO_MEM) {
+			break;
+		}
+		vTaskDelay(pdMS_TO_TICKS(1));
+	} while (++retry <= MAX_WIFI_TX_RETRY);
+
+#else // CONFIG_ESP_HOSTED_WIFI_TX_RETRY_ENABLED
+	ret = esp_wifi_internal_tx(wifi_if, payload, payload_len);
+#endif // CONFIG_ESP_HOSTED_WIFI_TX_RETRY_ENABLED
+
+	return ret;
+}
+#endif
+
 static void process_rx_pkt(interface_buffer_handle_t *buf_handle)
 {
 	struct esp_payload_header *header = NULL;
 	uint8_t *payload = NULL;
 	uint16_t payload_len = 0;
 	int ret = 0;
-#ifdef CONFIG_ESP_HOSTED_WIFI_TX_RETRY_ENABLED
-	int retry_wifi_tx = MAX_WIFI_STA_TX_RETRY;
-#endif
 
 	(void)ret;
 
@@ -703,19 +766,7 @@ static void process_rx_pkt(interface_buffer_handle_t *buf_handle)
 	if (buf_handle->if_type == ESP_STA_IF && station_connected) {
 
 		/* Forward data to wlan driver */
-#ifdef CONFIG_ESP_HOSTED_WIFI_TX_RETRY_ENABLED
-		do {
-			ret = esp_wifi_internal_tx(WIFI_IF_STA, payload, payload_len);
-			if (ret) {
-				vTaskDelay(pdMS_TO_TICKS(1));
-			}
-
-			retry_wifi_tx--;
-		} while (ret && retry_wifi_tx);
-#else
-		ret = esp_wifi_internal_tx(WIFI_IF_STA, payload, payload_len);
-#endif
-
+		ret = wifi_tx_with_retry(WIFI_IF_STA, payload, payload_len);
 		ESP_HEXLOGV("STA_Put", payload, payload_len, 32);
 #if ESP_PKT_STATS
 		if (ret)
@@ -725,8 +776,14 @@ static void process_rx_pkt(interface_buffer_handle_t *buf_handle)
 #endif
 	} else if (buf_handle->if_type == ESP_AP_IF && softap_started) {
 		/* Forward data to wlan driver */
-		esp_wifi_internal_tx(WIFI_IF_AP, payload, payload_len);
+		ret = wifi_tx_with_retry(WIFI_IF_AP, payload, payload_len);
 		ESP_HEXLOGV("AP_Put", payload, payload_len, 32);
+#if ESP_PKT_STATS
+		if (ret)
+			pkt_stats.hs_bus_ap_fail++;
+		else
+			pkt_stats.hs_bus_ap_out++;
+#endif
 	} else
 #endif // CONFIG_ESP_HOSTED_CP_WIFI
 	if (buf_handle->if_type == ESP_SERIAL_IF) {
@@ -781,17 +838,10 @@ static void recv_task(void* pvParameters)
 	}
 }
 
+/* Request already copied into the queue entry; `r` belongs to recv_task. */
 static ssize_t serial_read_data(uint8_t *data, ssize_t len)
 {
-	len = min(len, r.len);
-	if (r.valid) {
-		memcpy(data, r.data, len);
-		r.valid = 0;
-		r.len = 0;
-		r.cur_seq_no = 0;
-	} else {
-		ESP_LOGI(TAG,"No data to be read, len %d", len);
-	}
+	(void)data;
 	return len;
 }
 

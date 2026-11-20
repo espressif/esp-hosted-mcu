@@ -14,8 +14,8 @@
 #define __ESP_HOSTED_HOST_FW_VERSION_H__
 
 #define ESP_HOSTED_VERSION_MAJOR_1 2
-#define ESP_HOSTED_VERSION_MINOR_1 12
-#define ESP_HOSTED_VERSION_PATCH_1 11
+#define ESP_HOSTED_VERSION_MINOR_1 13
+#define ESP_HOSTED_VERSION_PATCH_1 1
 
 /**
  * Macro to convert version number into an integer

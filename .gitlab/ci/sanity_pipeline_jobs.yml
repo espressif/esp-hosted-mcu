@@ -21,7 +21,7 @@ sanity_build_idf_release_mqtt:
   variables:
     EXAMPLE_CI_FILE: "sdkconfig.ci.p4_wifi"
   rules:
-    - !reference [.default_rules, rules]
+    - !reference [.release_branch_rules, rules]
   extends: .build_template_example_mqtt
   image: espressif/idf:${IDF_VER}
   parallel:
@@ -33,12 +33,26 @@ sanity_build_idf_release_mqtt:
 ### wifi/iperf example
 sanity_build_idf_v5.5_iperf:
   rules:
-    - !reference [.default_rules, rules]
+    - !reference [.release_branch_rules, rules]
   extends: .build_template
   image: espressif/idf:${IDF_VER}
   parallel:
     matrix:
-      - IDF_VER: ["v5.5.4", "release-v5.5"]
+      - IDF_VER: ["release-v5.5"]
+        IDF_TARGET: ["esp32p4"]
+        IDF_SLAVE_TARGET: ["esp32c6", "esp32c5"]
+        IDF_EXAMPLE_PATH: ["examples/wifi/iperf"]
+
+sanity_build_idf_v5.5_iperf_2:
+  variables:
+    OVERRIDE_IDF_CI_CONSTRAINTS: "v5.5"
+  rules:
+    - !reference [.release_branch_rules, rules]
+  extends: .build_template
+  image: espressif/idf:${IDF_VER}
+  parallel:
+    matrix:
+      - IDF_VER: ["v5.5.5", "v5.5.4"]
         IDF_TARGET: ["esp32p4"]
         IDF_SLAVE_TARGET: ["esp32c6", "esp32c5"]
         IDF_EXAMPLE_PATH: ["examples/wifi/iperf"]
@@ -60,13 +74,26 @@ sanity_build_idf_master_iperf:
 
 sanity_build_coprocessor_idf_v5.5:
   rules:
-    - !reference [.default_rules, rules]
+    - !reference [.release_branch_rules, rules]
   extends: .build_template_coprocessor
   image: espressif/idf:${IDF_VER}
   parallel:
     matrix:
       - IDF_TARGET: ["esp32c6", "esp32c5"]
-        IDF_VER: ["v5.5.4", "release-v5.5"]
+        IDF_VER: ["release-v5.5"]
+        SLAVE_CI_FILE: ["sdio", "spi", "spi_hd", "uart", "dpp"]
+
+sanity_build_coprocessor_idf_v5.5_2:
+  variables:
+    OVERRIDE_IDF_CI_CONSTRAINTS: "v5.5"
+  rules:
+    - !reference [.release_branch_rules, rules]
+  extends: .build_template_coprocessor
+  image: espressif/idf:${IDF_VER}
+  parallel:
+    matrix:
+      - IDF_TARGET: ["esp32c6", "esp32c5"]
+        IDF_VER: ["v5.5.5", "v5.5.4"]
         SLAVE_CI_FILE: ["sdio", "spi", "spi_hd", "uart", "dpp"]
 
 # verify co-processor targets with Wi-Fi + BT
@@ -79,6 +106,14 @@ sanity_build_coprocessor_idf_master:
     matrix:
       - IDF_TARGET: ["esp32c6", "esp32c5", "esp32c61"]
         SLAVE_CI_FILE: ["sdio", "spi", "spi_hd", "uart", "dpp"]
+      - IDF_TARGET: ["esp32"]
+        SLAVE_CI_FILE: ["sdio", "uart"]
+      # esp32 + spi overflows iram0_0_seg on IDF master; this gate is link coverage
+      - IDF_TARGET: ["esp32"]
+        SLAVE_CI_FILE: ["spi"]
+        CONFIG_OVERRIDE: "CONFIG_ESP_WIFI_IRAM_OPT=n"
+      - IDF_TARGET: ["esp32c2", "esp32c3", "esp32s3"]
+        SLAVE_CI_FILE: ["spi", "spi_hd", "uart"]
 
 # verify co-processor targets with BT only
 sanity_build_coprocessor_idf_master_2:
@@ -101,7 +136,20 @@ sanity_build_coprocessor_rcp:
   parallel:
     matrix:
       - IDF_TARGET: ["esp32c6", "esp32c5", "esp32h2"]
-        IDF_VER: ["latest", "v5.5.4"]
+        IDF_VER: ["latest"]
+        SLAVE_CI_FILE: ["openthread_rcp"]
+
+sanity_build_coprocessor_rcp_2:
+  variables:
+    OVERRIDE_IDF_CI_CONSTRAINTS: "v5.5"
+  rules:
+    - !reference [.release_branch_rules, rules]
+  extends: .build_template_coprocessor
+  image: espressif/idf:${IDF_VER}
+  parallel:
+    matrix:
+      - IDF_TARGET: ["esp32c6", "esp32c5", "esp32h2"]
+        IDF_VER: ["v5.5.5", "v5.5.4"]
         SLAVE_CI_FILE: ["openthread_rcp"]
 
 ###
@@ -116,23 +164,23 @@ sanity_build_nimble_examples:
   parallel:
     matrix:
       - IDF_TARGET: ["esp32p4"]
-        IDF_VER: ["latest",
-        "v5.5.4", "release-v5.5"]
+        IDF_VER: ["latest", "release-v5.5"]
         IDF_SLAVE_TARGET: ["esp32c6", "esp32h2"]
         EXAMPLE_TO_BUILD: ["host_nimble_bleprph_host_only_vhci",
         "host_nimble_bleprph_host_only_uart_hci"]
 
-# verify host builds with co-processor target with BT only
 sanity_build_nimble_examples_2:
+  variables:
+    OVERRIDE_IDF_CI_CONSTRAINTS: "v5.5"
   rules:
-    - !reference [.default_rules, rules]
+    - !reference [.release_branch_rules, rules]
   extends: .build_template_example
   image: espressif/idf:${IDF_VER}
   parallel:
     matrix:
       - IDF_TARGET: ["esp32p4"]
-        IDF_VER: ["latest"]
-        IDF_SLAVE_TARGET: ["esp32h2"]
+        IDF_VER: ["v5.5.5", "v5.5.4"]
+        IDF_SLAVE_TARGET: ["esp32c6", "esp32h2"]
         EXAMPLE_TO_BUILD: ["host_nimble_bleprph_host_only_vhci",
         "host_nimble_bleprph_host_only_uart_hci"]
 
@@ -144,8 +192,24 @@ sanity_build_bluedroid_examples:
   parallel:
     matrix:
       - IDF_TARGET: ["esp32p4"]
-        IDF_VER: ["latest",
-        "v5.5.4", "release-v5.5"]
+        IDF_VER: ["latest", "release-v5.5"]
+        IDF_SLAVE_TARGET: ["esp32"]
+        EXAMPLE_TO_BUILD: ["host_bluedroid_ble_compatibility_test",
+        "host_bluedroid_bt_hid_mouse_device",
+        "host_bluedroid_host_only",
+        "host_bt_controller_mac_addr"]
+
+sanity_build_bluedroid_examples_2:
+  variables:
+    OVERRIDE_IDF_CI_CONSTRAINTS: "v5.5"
+  rules:
+    - !reference [.release_branch_rules, rules]
+  extends: .build_template_example
+  image: espressif/idf:${IDF_VER}
+  parallel:
+    matrix:
+      - IDF_TARGET: ["esp32p4"]
+        IDF_VER: ["v5.5.5", "v5.5.4"]
         IDF_SLAVE_TARGET: ["esp32"]
         EXAMPLE_TO_BUILD: ["host_bluedroid_ble_compatibility_test",
         "host_bluedroid_bt_hid_mouse_device",
@@ -160,8 +224,25 @@ sanity_build_wifi_examples:
   parallel:
     matrix:
       - IDF_TARGET: ["esp32p4"]
-        IDF_VER: ["latest",
-        "v5.5.4", "release-v5.5"]
+        IDF_VER: ["latest", "release-v5.5"]
+        IDF_SLAVE_TARGET: ["esp32c6", "esp32c5"]
+        EXAMPLE_TO_BUILD: ["host_wifi_easy_connect_dpp_enrollee",
+        "host_wifi_itwt",
+        "host_transport_config",
+        "host_network_split__power_save",
+        "host_performs_slave_ota"]
+
+sanity_build_wifi_examples_2:
+  variables:
+    OVERRIDE_IDF_CI_CONSTRAINTS: "v5.5"
+  rules:
+    - !reference [.release_branch_rules, rules]
+  extends: .build_template_example
+  image: espressif/idf:${IDF_VER}
+  parallel:
+    matrix:
+      - IDF_TARGET: ["esp32p4"]
+        IDF_VER: ["v5.5.5", "v5.5.4"]
         IDF_SLAVE_TARGET: ["esp32c6", "esp32c5"]
         EXAMPLE_TO_BUILD: ["host_wifi_easy_connect_dpp_enrollee",
         "host_wifi_itwt",
@@ -179,8 +260,22 @@ sanity_build_transport_examples:
   parallel:
     matrix:
       - IDF_TARGET: ["esp32p4"]
-        IDF_VER: ["latest",
-        "v5.5.4", "release-v5.5"]
+        IDF_VER: ["latest", "release-v5.5"]
+        IDF_SLAVE_TARGET: ["esp32c6"]
+        EXAMPLE_TO_BUILD: ["host_network_split__power_save"]
+        EXAMPLE_CI_FILE: ["sdio", "spi", "spi_hd", "uart"]
+
+sanity_build_transport_examples_2:
+  variables:
+    OVERRIDE_IDF_CI_CONSTRAINTS: "v5.5"
+  rules:
+    - !reference [.release_branch_rules, rules]
+  extends: .build_template_example
+  image: espressif/idf:${IDF_VER}
+  parallel:
+    matrix:
+      - IDF_TARGET: ["esp32p4"]
+        IDF_VER: ["v5.5.5", "v5.5.4"]
         IDF_SLAVE_TARGET: ["esp32c6"]
         EXAMPLE_TO_BUILD: ["host_network_split__power_save"]
         EXAMPLE_CI_FILE: ["sdio", "spi", "spi_hd", "uart"]
@@ -201,8 +296,10 @@ sanity_build_openthread_examples:
 
 # build Zigbee Host examples
 sanity_build_zigbee_examples:
+  variables:
+    OVERRIDE_IDF_CI_CONSTRAINTS: "v5.5"
   rules:
-    - !reference [.default_rules, rules]
+    - !reference [.release_branch_rules, rules]
   extends: .build_template_example
   image: espressif/idf:${IDF_VER}
   parallel:
@@ -212,17 +309,69 @@ sanity_build_zigbee_examples:
         IDF_SLAVE_TARGET: ["esp32c6", "esp32c5"]
         EXAMPLE_TO_BUILD: ["host_zigbee_thermostat"]
 
-###
-### Promote staging to main after successful regression testing
-###
-
-promote_staging_to_main:
-  stage: deploy
-  dependencies: []
-  rules:
-    - if: $CI_COMMIT_BRANCH == "staging" && $CI_PIPELINE_SOURCE == "push"
-  script:
-    - git remote set-url origin https://oauth2:${GITLAB_TOKEN_STAGING_TO_MAIN}@gitlab.espressif.cn:6688/app-frameworks/esp_hosted_mcu.git
-    - git push origin $CI_COMMIT_SHA:main
+create_release_tag:
+  stage: release
+  image: python:3.8
   tags:
     - build
+  before_script: []
+  dependencies: []
+  rules:
+    - if: $CI_COMMIT_BRANCH == "release/v2.x" && $CI_PIPELINE_SOURCE == "push"
+  script:
+    - |
+      set -e
+      VER=$(python3 -c "import re,sys;print(re.search(r'^version:\s*\"?([^\"\s]+)\"?', open('idf_component.yml').read(), re.M).group(1))")
+      test -n "${VER}"
+      git remote set-url origin "https://oauth2:${GITLAB_TOKEN_STAGING_TO_MAIN}@gitlab.espressif.cn:6688/app-frameworks/esp_hosted_mcu.git"
+      # tags are not fetched at the default git depth, so ask the remote
+      if git ls-remote --tags --exit-code origin "refs/tags/v${VER}" >/dev/null 2>&1; then
+        echo "v${VER} already released"
+        exit 0
+      fi
+      git config user.name "$GITLAB_USER_NAME"
+      git config user.email "$GITLAB_USER_EMAIL"
+      git tag -a "v${VER}" "$CI_COMMIT_SHA" -m "ESP-Hosted-MCU ${VER}"
+      # A tag pipeline would resolve the ci/actions/common include with the
+      # bot token, which cannot read that project, so it fails before any
+      # rule applies. Nothing here runs on tags.
+      git push -o ci.skip origin "v${VER}"
+
+# The push mirror copies every ref GitLab gets, whatever the pipeline did.
+# Pushing from here puts GitHub behind the same gate as the release tag:
+# nothing reaches it until the pipeline is green.
+deploy_github:
+  stage: release
+  image: alpine:3.20
+  tags:
+    - build
+  before_script: []
+  dependencies: []
+  # create_release_tag shares this stage, and the tag has to exist on GitLab
+  # before this job can carry it across.
+  needs:
+    - create_release_tag
+  variables:
+    GIT_STRATEGY: none
+  rules:
+    - if: $CI_COMMIT_BRANCH == "release/v2.x" && $CI_PIPELINE_SOURCE == "push"
+  script:
+    - apk add --no-cache git openssh-client
+    - |
+      # The key travels base64 encoded so it holds no whitespace, which is what
+      # a masked variable requires. A File variable keeps the PEM verbatim and
+      # loses the trailing newline, which openssh rejects with
+      # "error in libcrypto".
+      echo "$GH_DEPLOY_KEY_VAR" | base64 -d > /tmp/deploy_key
+      chmod 600 /tmp/deploy_key
+    - export GIT_SSH_COMMAND="ssh -i /tmp/deploy_key -o StrictHostKeyChecking=accept-new"
+    - git clone --quiet "$CI_REPOSITORY_URL" /tmp/deploy
+    - cd /tmp/deploy
+    # create_release_tag pushed the tag after this pipeline started, so the
+    # clone above does not have it yet.
+    - git fetch --quiet origin "refs/tags/v2.*:refs/tags/v2.*"
+    - git remote add gh git@github.com:espressif/esp-hosted-mcu.git
+    - git push gh "${CI_COMMIT_SHA}:refs/heads/${CI_COMMIT_BRANCH}"
+    # 2.x tags only. main runs a job of the same name pushing v3.*; a shared
+    # v* glob would let either branch publish the other line's release.
+    - git push gh "refs/tags/v2.*:refs/tags/v2.*"

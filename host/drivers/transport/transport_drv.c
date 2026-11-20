@@ -40,8 +40,15 @@
 
 #define MEMPOOL_ALIGNED(VAL, BYTES)      ((VAL) + (BYTES) -    \
 		((VAL) & (BYTES - 1)))
-#define MEMPOOL_ALIGNMENT_BYTES 64
 #define MEMPOOL_PADDING  5 // to cater for possible peak tx requests
+
+#define LENGTH_1_BYTE  1
+#define LENGTH_2_BYTES 2
+#define LENGTH_4_BYTES 4
+
+#define MAX_LEN_INIT_EVENT_FROM_CP 64
+
+#define TRANSPORT_BLOCK_SIZE ESP_TRANSPORT_MAX_BUF_SIZE
 
 DEFINE_LOG_TAG(transport);
 static char chip_type = ESP_PRIV_FIRMWARE_CHIP_UNRECOGNIZED;
@@ -50,6 +57,14 @@ transport_channel_t *chan_arr[ESP_MAX_IF];
 volatile uint8_t wifi_tx_throttling;
 void *bus_handle = NULL;
 
+/* Function to combine four little-endian uint8_t stored in consecutive locations into a uint32_t */
+static inline uint32_t tlv_uint8_to_uint32(uint8_t *ptr)
+{
+	return (uint32_t)ptr[0] +
+		((uint32_t)ptr[1] << 8) +
+		((uint32_t)ptr[2] << 16) +
+		((uint32_t)ptr[3] << 24);
+}
 
 static volatile uint8_t transport_state = TRANSPORT_INACTIVE;
 
@@ -58,7 +73,7 @@ static int process_init_event(uint8_t *evt_buf, uint16_t len);
 
 #if H_USE_MEMPOOL
 static hosted_mempool_t * transport_drv_common_mempool_create(void);
-static void transport_drv_common_mempool_destroy(hosted_mempool_t * param);
+static void transport_drv_common_mempool_deinit(void);
 #endif
 
 #if H_HOST_RESTART_NO_COMMUNICATION_WITH_SLAVE && H_HOST_RESTART_NO_COMMUNICATION_WITH_SLAVE_TIMEOUT_MS != -1
@@ -128,6 +143,12 @@ static void transport_drv_init(void)
 
 esp_err_t teardown_transport(void)
 {
+	/* Mark transport INACTIVE before freeing shared resources.
+	 * Rejects new TX; teardown assumes no TX is already in flight.
+	 */
+	transport_state = TRANSPORT_INACTIVE;
+	ESP_LOGI(TAG, "TRANSPORT_INACTIVE");
+
 	#if H_HOST_RESTART_NO_COMMUNICATION_WITH_SLAVE && H_HOST_RESTART_NO_COMMUNICATION_WITH_SLAVE_TIMEOUT_MS != -1
 	/* Stop and cleanup init timeout timer if still active */
 	if (init_timeout_timer) {
@@ -144,8 +165,20 @@ esp_err_t teardown_transport(void)
 	if (bus_handle) {
 		bus_deinit_internal(bus_handle);
 	}
-	ESP_LOGI(TAG, "TRANSPORT_INACTIVE");
-	transport_state = TRANSPORT_INACTIVE;
+#if H_USE_MEMPOOL
+	/*
+	 * Free the shared channel mempool.
+	 * - Safe only after transport teardown: TX stopped, workers exited, queues drained.
+	 * - Channel removal leaves the pool alone; it may still back in-flight TX buffers.
+	 *
+	 * esp_hosted_deinit()
+	 * ├─ remove_esp_wifi_remote_channels()  // detach channels only
+	 * └─ teardown_transport()
+	 *    ├─ bus_deinit_internal()           // stop workers, drain TX/RX
+	 *    └─ common_mempool_deinit()         // free shared mempool
+	 */
+	transport_drv_common_mempool_deinit();
+#endif
 	return ESP_OK;
 }
 
@@ -242,9 +275,9 @@ esp_err_t transport_drv_remove_channel(transport_channel_t *channel)
 
 	assert(chan_arr[channel->if_type] == channel);
 
-#if H_USE_MEMPOOL
-	transport_drv_common_mempool_destroy(channel->memp);
-#endif
+	/* Shared channel mempool may still back in-flight TX buffers.
+	 * Free only during transport teardown.
+	 */
 	chan_arr[channel->if_type] = NULL;
 	HOSTED_FREE(channel);
 
@@ -260,20 +293,17 @@ esp_err_t transport_drv_remove_channel(transport_channel_t *channel)
  * for AP will be unused.
  */
 
-// reference count mempool allocations
-static int ref_count_mempool = 0;
 static hosted_mempool_t * mempool_common = NULL;
 
 static hosted_mempool_t * transport_drv_common_mempool_create(void)
 {
-	if (!ref_count_mempool) {
-		// create mempool once only
+	if (!mempool_common) {
 		hosted_mempool_config_t config = {
 			.pre_allocated_mem = NULL,
 			.pre_allocated_mem_size = 0,
 			.num_blocks = H_TRANSPORT_QUEUE_SIZE + MEMPOOL_PADDING,
-			.block_size = ESP_TRANSPORT_MAX_BUF_SIZE,
-			.alignment_in_bytes = HOSTED_MEM_ALIGNMENT_64,
+			.block_size = TRANSPORT_BLOCK_SIZE,
+			.alignment_in_bytes = HOSTED_MEM_ALIGNMENT,
 			.malloc = transport_util_malloc,
 			.calloc = transport_util_calloc,
 			.memset = g_h.funcs->_h_memset,
@@ -283,20 +313,20 @@ static hosted_mempool_t * transport_drv_common_mempool_create(void)
 		assert(mempool_common);
 	}
 
-	// increment ref count
-	ref_count_mempool++;
-
 	return mempool_common;
 }
 #endif
 
 #if H_USE_MEMPOOL
-static void transport_drv_common_mempool_destroy(hosted_mempool_t * param)
+static void transport_drv_common_mempool_deinit(void)
 {
-	// decrement ref count
-	ref_count_mempool--;
-	if (ref_count_mempool == 0) {
-		// destroy the mempool
+	/*
+	 * Free the shared channel mempool.
+	 * - Only after transport teardown (workers stopped, TX/RX drained).
+	 */
+	if (mempool_common) {
+		hosted_mempool_destroy(mempool_common);
+		mempool_common = NULL;
 	}
 }
 #endif
@@ -354,7 +384,7 @@ static esp_err_t transport_drv_sta_tx(void *h, void *buffer, size_t len)
 	assert(h && h==chan_arr[ESP_STA_IF]->api_chan);
 
 	/*  Prepare transport buffer directly consumable */
-	copy_buff = mempool_alloc(chan_arr[ESP_STA_IF]->memp, MAX_TRANSPORT_BUFFER_SIZE, true);
+	copy_buff = mempool_alloc(chan_arr[ESP_STA_IF]->memp, TRANSPORT_BLOCK_SIZE, true);
 	if (!copy_buff) {
 		ESP_LOGW(TAG, "STA TX: mempool_alloc failed, dropping pkt (len=%u)", len);
 #if defined(ESP_ERR_ESP_NETIF_TX_FAILED)
@@ -389,7 +419,7 @@ static esp_err_t transport_drv_ap_tx(void *h, void *buffer, size_t len)
 	assert(h && h==chan_arr[ESP_AP_IF]->api_chan);
 
 	/*  Prepare transport buffer directly consumable */
-	copy_buff = mempool_alloc(chan_arr[ESP_AP_IF]->memp, MAX_TRANSPORT_BUFFER_SIZE, true);
+	copy_buff = mempool_alloc(chan_arr[ESP_AP_IF]->memp, TRANSPORT_BLOCK_SIZE, true);
 	if (!copy_buff) {
 		ESP_LOGW(TAG, "AP TX: mempool_alloc failed, dropping pkt (len=%u)", len);
 #if defined(ESP_ERR_ESP_NETIF_TX_FAILED)
@@ -439,11 +469,7 @@ transport_channel_t *transport_drv_add_channel(void *api_chan,
 	if (chan_arr[if_type]) {
 		ESP_LOGW(TAG, "Channel [%u] already created, replacing with new callbacks", if_type);
 
-		if (chan_arr[if_type]->memp) {
-#if H_USE_MEMPOOL
-			transport_drv_common_mempool_destroy(chan_arr[if_type]->memp);
-#endif
-		}
+		/* Keep the shared mempool alive; free only during transport teardown. */
 		HOSTED_FREE(chan_arr[if_type]);
 		chan_arr[if_type] = NULL;
 	}
@@ -495,19 +521,18 @@ static void process_capabilities(uint8_t cap)
 	ESP_LOGI(TAG, "capabilities: 0x%x",cap);
 }
 
+#if H_TRANSPORT_IN_USE == H_TRANSPORT_SPI_HD
 static uint32_t process_ext_capabilities(uint8_t * ptr)
 {
 	// ptr address may be not be 32-bit aligned
 	uint32_t cap;
 
-	cap = (uint32_t)ptr[0] +
-		((uint32_t)ptr[1] << 8) +
-		((uint32_t)ptr[2] << 16) +
-		((uint32_t)ptr[3] << 24);
+	cap = tlv_uint8_to_uint32(ptr);
 	ESP_LOGI(TAG, "extended capabilities: 0x%"PRIx32,cap);
 
 	return cap;
 }
+#endif
 
 void process_priv_communication(interface_buffer_handle_t *buf_handle)
 {
@@ -541,11 +566,7 @@ static void print_ext_capabilities(uint8_t * ptr)
 	// ptr address may be not be 32-bit aligned
 	uint32_t cap;
 
-	cap = (uint32_t)ptr[0] +
-		((uint32_t)ptr[1] << 8) +
-		((uint32_t)ptr[2] << 16) +
-		((uint32_t)ptr[3] << 24);
-
+	cap = tlv_uint8_to_uint32(ptr);
 	ESP_LOGI(TAG, "Extended Features supported: [%" PRIX32 "]", cap);;
 #if H_SPI_HD_HOST_INTERFACE
 	if (cap & ESP_SPI_HD_INTERFACE_SUPPORT_1_DATA_LINE)
@@ -723,16 +744,25 @@ static int compare_fw_version(uint32_t slave_version)
 	}
 }
 
-esp_err_t send_slave_config(uint8_t host_cap, uint8_t firmware_chip_id,
-		uint8_t raw_tp_direction, uint8_t low_thr_thesh, uint8_t high_thr_thesh)
+typedef struct slave_config {
+	uint8_t  host_cap;
+	uint8_t  firmware_chip_id;
+	uint8_t  raw_tp_direction;
+	uint8_t  low_thr_thesh;
+	uint8_t  high_thr_thesh;
+	uint32_t transport_size;
+} slave_config_t;
+
+static esp_err_t send_slave_config(slave_config_t *config)
 {
-#define LENGTH_1_BYTE 1
+	if (!config) return ESP_FAIL;
+
 	struct esp_priv_event *event = NULL;
 	uint8_t *pos = NULL;
 	uint16_t len = 0;
 	uint8_t *sendbuf = NULL;
 
-	sendbuf = g_h.funcs->_h_malloc_align(MEMPOOL_ALIGNED(256, 64), MEMPOOL_ALIGNMENT_BYTES);
+	sendbuf = g_h.funcs->_h_malloc_align(MEMPOOL_ALIGNED(256, HOSTED_MEM_ALIGNMENT), HOSTED_MEM_ALIGNMENT);
 	assert(sendbuf);
 
 	/* Populate event data */
@@ -750,30 +780,45 @@ esp_err_t send_slave_config(uint8_t host_cap, uint8_t firmware_chip_id,
 	ESP_LOGI(TAG, "Slave chip Id[%x]", ESP_PRIV_FIRMWARE_CHIP_ID);
 	*pos = HOST_CAPABILITIES;                          pos++;len++;
 	*pos = LENGTH_1_BYTE;                              pos++;len++;
-	*pos = host_cap;                                   pos++;len++;
+	*pos = config->host_cap;                           pos++;len++;
 
 	/* TLV - Capability */
 	*pos = RCVD_ESP_FIRMWARE_CHIP_ID;                  pos++;len++;
 	*pos = LENGTH_1_BYTE;                              pos++;len++;
-	*pos = firmware_chip_id;                           pos++;len++;
+	*pos = config->firmware_chip_id;                   pos++;len++;
 
 	*pos = SLV_CONFIG_TEST_RAW_TP;                     pos++;len++;
 	*pos = LENGTH_1_BYTE;                              pos++;len++;
-	*pos = raw_tp_direction;                           pos++;len++;
+	*pos = config->raw_tp_direction;                   pos++;len++;
 
-	*pos = SLV_CONFIG_THROTTLE_HIGH_THRESHOLD;           pos++;len++;
+	*pos = SLV_CONFIG_THROTTLE_HIGH_THRESHOLD;         pos++;len++;
 	*pos = LENGTH_1_BYTE;                              pos++;len++;
-	*pos = high_thr_thesh;                             pos++;len++;
+	*pos = config->high_thr_thesh;                     pos++;len++;
 
-	*pos = SLV_CONFIG_THROTTLE_LOW_THRESHOLD;           pos++;len++;
+	*pos = SLV_CONFIG_THROTTLE_LOW_THRESHOLD;          pos++;len++;
 	*pos = LENGTH_1_BYTE;                              pos++;len++;
-	*pos = low_thr_thesh;                              pos++;len++;
+	*pos = config->low_thr_thesh;                      pos++;len++;
+
+	if (config->transport_size) {
+		// we got the co-processor transfer size
+		if (config->transport_size != TRANSPORT_BLOCK_SIZE) {
+			ESP_LOGI(TAG, "setting co-processor transport size to %d", TRANSPORT_BLOCK_SIZE);
+			*pos = SLV_CONFIG_SET_TRANSFER_SIZE;             pos++;len++;
+			*pos = LENGTH_4_BYTES;                           pos++;len++;
+			*pos = (uint8_t)(TRANSPORT_BLOCK_SIZE);          pos++;len++;
+			*pos = (uint8_t)(TRANSPORT_BLOCK_SIZE >> 8);     pos++;len++;
+			*pos = (uint8_t)(TRANSPORT_BLOCK_SIZE >> 16);    pos++;len++;
+			*pos = (uint8_t)(TRANSPORT_BLOCK_SIZE >> 24);    pos++;len++;
+		} else {
+			ESP_LOGI(TAG, "co-processor transport size matches host transport size: %d", TRANSPORT_BLOCK_SIZE);
+		}
+	}
 
 	ESP_LOGI(TAG, "raw_tp_dir[%s], flow_ctrl: low[%u] high[%u]",
-			raw_tp_direction == ESP_TEST_RAW_TP__HOST_TO_ESP? "h2s":
-			raw_tp_direction == ESP_TEST_RAW_TP__ESP_TO_HOST? "s2h":
-			raw_tp_direction == ESP_TEST_RAW_TP__BIDIRECTIONAL? "bi-dir":
-			"-", low_thr_thesh, high_thr_thesh);
+			config->raw_tp_direction == ESP_TEST_RAW_TP__HOST_TO_ESP? "h2s":
+			config->raw_tp_direction == ESP_TEST_RAW_TP__ESP_TO_HOST? "s2h":
+			config->raw_tp_direction == ESP_TEST_RAW_TP__BIDIRECTIONAL? "bi-dir":
+			"-", config->low_thr_thesh, config->high_thr_thesh);
 
 	/* TLVs end */
 
@@ -798,15 +843,30 @@ static int transport_delayed_init(void)
 	return 0;
 }
 
+#define CHECK_TLV_LEN(tag_len, expected_len, string)                    \
+    if (tag_len != expected_len) {                                      \
+        ESP_LOGE(TAG, "bad %s tag_len %u, skipping", string, tag_len);  \
+        pos += (tag_len + 2);                                           \
+        len_left -= (tag_len + 2);                                      \
+        continue;                                                       \
+    }
 
 static int process_init_event(uint8_t *evt_buf, uint16_t len)
 {
 	uint8_t len_left = len, tag_len;
 	uint8_t *pos;
 	uint8_t raw_tp_config = H_TEST_RAW_TP_DIR;
-	uint32_t ext_cap = 0;
 	uint32_t slave_fw_version = 0;
-
+	uint32_t transport_size = 0;
+#if H_TRANSPORT_IN_USE == H_TRANSPORT_SPI_HD
+	uint32_t ext_cap = 0; // currently only used for SPI-HD transport
+#endif
+#if H_TRANSPORT_IN_USE == H_TRANSPORT_SDIO
+	// for backward compatibility with co-processors that don't send the ESP_PRIV_TRANS_SDIO_MODE TLV
+	uint8_t slave_sdio_mode = ESP_SDIO_MODE_PACKET;
+	uint8_t host_sdio_mode  = ESP_SDIO_MODE_UNKNOWN;
+	uint8_t slave_tx_queue_size = 0;
+#endif
 	if (!evt_buf)
 		return ESP_FAIL;
 
@@ -821,30 +881,46 @@ static int process_init_event(uint8_t *evt_buf, uint16_t len)
 
 	pos = evt_buf;
 	ESP_LOGD(TAG, "Init event length: %u", len);
-	if (len > 64) {
-		ESP_LOGE(TAG, "Init event length: %u", len);
+	if (len > MAX_LEN_INIT_EVENT_FROM_CP) {
+		ESP_LOGE(TAG, "Init event length: %u, expected max is %d", len, MAX_LEN_INIT_EVENT_FROM_CP);
 #if H_TRANSPORT_IN_USE == H_TRANSPORT_SPI
-		ESP_LOGE(TAG, "Seems incompatible SPI mode try changing SPI mode. Asserting for now.");
+		ESP_LOGE(TAG, "May be due to incompatible SPI mode. Try changing SPI mode.");
 #endif
-		assert(len < 64);
+		assert(len < MAX_LEN_INIT_EVENT_FROM_CP);
 	}
 
 	while (len_left) {
+		if (len_left < 3) {
+			// remaining length is too short for a TLV (minimum is 3 bytes)
+			ESP_LOGW(TAG, "remaining data length is too short for a TLV: skipping remaining data");
+			break;
+		}
 		tag_len = *(pos + 1);
+		if (len_left < (tag_len + 2)) {
+			// mismatch between packet length and TLV length
+			ESP_LOGW(TAG, "mismatch between INIT data length and TLV length: skipping remaining data");
+			break;
+		}
 
 		if (*pos == ESP_PRIV_CAPABILITY) {
+			CHECK_TLV_LEN(tag_len, LENGTH_1_BYTE, "ESP_PRIV_CAPABILITY");
 			ESP_LOGI(TAG, "EVENT: %2x", *pos);
 			process_capabilities(*(pos + 2));
 			print_capabilities(*(pos + 2));
 		} else if (*pos == ESP_PRIV_CAP_EXT) {
+			CHECK_TLV_LEN(tag_len, LENGTH_4_BYTES, "ESP_PRIV_CAP_EXT");
 			ESP_LOGI(TAG, "EVENT: %2x", *pos);
+#if H_TRANSPORT_IN_USE == H_TRANSPORT_SPI_HD
 			ext_cap = process_ext_capabilities(pos + 2);
+#endif
 			print_ext_capabilities(pos + 2);
 		} else if (*pos == ESP_PRIV_FIRMWARE_CHIP_ID) {
+			CHECK_TLV_LEN(tag_len, LENGTH_1_BYTE, "ESP_PRIV_FIRMWARE_CHIP_ID");
 			ESP_LOGI(TAG, "EVENT: %2x", *pos);
 			chip_type = *(pos+2);
 			verify_host_config_for_slave(chip_type);
 		} else if (*pos == ESP_PRIV_TEST_RAW_TP) {
+			CHECK_TLV_LEN(tag_len, LENGTH_1_BYTE, "ESP_PRIV_TEST_RAW_TP");
 			ESP_LOGI(TAG, "EVENT: %2x", *pos);
 #if TEST_RAW_TP
 			process_test_capabilities(*(pos + 2));
@@ -853,34 +929,37 @@ static int process_init_event(uint8_t *evt_buf, uint16_t len)
 				ESP_LOGW(TAG, "Slave enabled Raw Throughput Testing, but not enabled on Host");
 #endif
 		} else if (*pos == ESP_PRIV_RX_Q_SIZE) {
+			CHECK_TLV_LEN(tag_len, LENGTH_1_BYTE, "ESP_PRIV_RX_Q_SIZE");
 			ESP_LOGD(TAG, "slave rx queue size: %u", *(pos + 2));
 		} else if (*pos == ESP_PRIV_TX_Q_SIZE) {
+			CHECK_TLV_LEN(tag_len, LENGTH_1_BYTE, "ESP_PRIV_TX_Q_SIZE");
 			ESP_LOGD(TAG, "slave tx queue size: %u", *(pos + 2));
+#if H_TRANSPORT_IN_USE == H_TRANSPORT_SDIO
+			slave_tx_queue_size = *(pos + 2);
+#endif
 		} else if (*pos == ESP_PRIV_FIRMWARE_VERSION) {
+			CHECK_TLV_LEN(tag_len, LENGTH_4_BYTES, "ESP_PRIV_FIRMWARE_VERSION");
 			// fw_version sent as a little-endian uint32_t
-			slave_fw_version =
-				*(pos + 2) |
-				(*(pos + 3) << 8) |
-				(*(pos + 4) << 16) |
-				(*(pos + 5) << 24);
+			slave_fw_version = tlv_uint8_to_uint32(pos + 2);
 			ESP_LOGD(TAG, "slave fw version: 0x%08" PRIx32, slave_fw_version);
 		} else if (*pos == ESP_PRIV_TRANS_SDIO_MODE) {
+			CHECK_TLV_LEN(tag_len, LENGTH_1_BYTE, "ESP_PRIV_TRANS_SDIO_MODE");
 #if H_TRANSPORT_IN_USE == H_TRANSPORT_SDIO
-			uint8_t slave_sdio_mode = *(pos + 2);
+			slave_sdio_mode = *(pos + 2);
 #if H_SDIO_HOST_RX_MODE == H_SDIO_HOST_STREAMING_MODE
-			uint8_t host_sdio_mode = 1;
+			host_sdio_mode = ESP_SDIO_MODE_STREAMING;
 #else
-			uint8_t host_sdio_mode = 0;
+			host_sdio_mode = ESP_SDIO_MODE_PACKET;
 #endif
 			ESP_LOGI(TAG, "SDIO mode: slave: %s, host: %s",
-					slave_sdio_mode ? "streaming" : "packet",
-					host_sdio_mode ? "streaming" : "packet");
-
-			if (slave_sdio_mode && !host_sdio_mode) {
-				ESP_LOGE(TAG, "SDIO mode mismatch: slave is in streaming mode, but host is in packet mode. Aborting.");
-				assert(0);
-			}
+					(slave_sdio_mode == ESP_SDIO_MODE_STREAMING) ? "streaming" : "packet",
+					(host_sdio_mode  == ESP_SDIO_MODE_STREAMING) ? "streaming" : "packet");
 #endif
+		} else if (*pos == ESP_PRIV_TRANSFER_SIZE) {
+			CHECK_TLV_LEN(tag_len, LENGTH_4_BYTES, "ESP_PRIV_TRANSFER_SIZE");
+			// transport_size sent as a little-endian uint32_t
+			transport_size = tlv_uint8_to_uint32(pos + 2);
+			ESP_LOGI(TAG, "got co-processor transport size: %" PRIu32, transport_size);
 		} else {
 			ESP_LOGD(TAG, "Unsupported EVENT: %2x", *pos);
 		}
@@ -890,6 +969,13 @@ static int process_init_event(uint8_t *evt_buf, uint16_t len)
 
 	// if ESP_PRIV_FIRMWARE_VERSION was not received, slave version will be 0.0.0
 	compare_fw_version(slave_fw_version);
+
+	if (!transport_size) {
+		// co-processor fw is older and may not be compatible with current transport size
+		ESP_LOGW(TAG, "Co-processor fw did not report transport size,");
+		ESP_LOGW(TAG, "and may not be compatible with host.");
+		ESP_LOGW(TAG, "Please update the co-processor firmware.");
+	}
 
 	if ((chip_type != ESP_PRIV_FIRMWARE_CHIP_ESP32) &&
 		(chip_type != ESP_PRIV_FIRMWARE_CHIP_ESP32S2) &&
@@ -908,43 +994,34 @@ static int process_init_event(uint8_t *evt_buf, uint16_t len)
 		ESP_LOGI(TAG, "ESP board type is : %d \n\r", chip_type);
 	}
 
+#if H_TRANSPORT_IN_USE == H_TRANSPORT_SPI_HD
+	/* ext_cap is required to configure the interface on the host
+	 * should always be sent by the co-processor
+	 */
 	if (ext_cap) {
-#if H_SPI_HD_HOST_INTERFACE
-		// reconfigure SPI_HD interface based on host and slave capabilities
-		if (H_SPI_HD_HOST_NUM_DATA_LINES == 4) {
-			if (ext_cap & ESP_SPI_HD_INTERFACE_SUPPORT_4_DATA_LINES) {
-				ESP_LOGI(TAG, "configure SPI_HD interface to use 4 data lines");
-				g_h.funcs->_h_spi_hd_set_data_lines(H_SPI_HD_CONFIG_4_DATA_LINES);
-			} else if (ext_cap & ESP_SPI_HD_INTERFACE_SUPPORT_2_DATA_LINES) {
-				ESP_LOGI(TAG, "slave supports 2 data lines, downgrading from 4");
-				g_h.funcs->_h_spi_hd_set_data_lines(H_SPI_HD_CONFIG_2_DATA_LINES);
-			} else {
-				ESP_LOGI(TAG, "slave supports 1 data line, downgrading from 4");
-				g_h.funcs->_h_spi_hd_set_data_lines(H_SPI_HD_CONFIG_1_DATA_LINE);
-			}
-		} else if (H_SPI_HD_HOST_NUM_DATA_LINES == 2) {
-			if (ext_cap & ESP_SPI_HD_INTERFACE_SUPPORT_4_DATA_LINES) {
-				ESP_LOGI(TAG, "slave supports 4 data lines, downgrading to 2");
-				g_h.funcs->_h_spi_hd_set_data_lines(H_SPI_HD_CONFIG_2_DATA_LINES);
-			} else if (ext_cap & ESP_SPI_HD_INTERFACE_SUPPORT_2_DATA_LINES) {
-				ESP_LOGI(TAG, "configure SPI_HD interface to use 2 data lines");
-				g_h.funcs->_h_spi_hd_set_data_lines(H_SPI_HD_CONFIG_2_DATA_LINES);
-			} else {
-				ESP_LOGI(TAG, "slave supports 1 data line, downgrading from 2");
-				g_h.funcs->_h_spi_hd_set_data_lines(H_SPI_HD_CONFIG_1_DATA_LINE);
-			}
-		} else {
-			ESP_LOGI(TAG, "configure SPI_HD interface to use 1 data line");
-			g_h.funcs->_h_spi_hd_set_data_lines(H_SPI_HD_CONFIG_1_DATA_LINE);
-		}
-#endif
+		ESP_ERROR_CHECK(bus_spi_hd_reconfigure_interface(ext_cap));
+	} else {
+		ESP_LOGE(TAG, "co-processor did not send ext_cap: SPI-HD transport configuration failed");
+		return ESP_FAIL;
 	}
+#endif
+
+#if H_TRANSPORT_IN_USE == H_TRANSPORT_SDIO
+	ESP_ERROR_CHECK(bus_sdio_check_mode(slave_sdio_mode));
+	ESP_ERROR_CHECK(bus_sdio_set_rx_buffer_size(slave_tx_queue_size, slave_sdio_mode));
+#endif // H_TRANSPORT_IN_USE == H_TRANSPORT_SDIO
 
 	transport_driver_event_handler(TRANSPORT_TX_ACTIVE);
 
-	ESP_ERROR_CHECK(send_slave_config(0, chip_type, raw_tp_config,
-		H_WIFI_TX_DATA_THROTTLE_LOW_THRESHOLD,
-		H_WIFI_TX_DATA_THROTTLE_HIGH_THRESHOLD));
+	slave_config_t slave_config = {
+		.host_cap         = 0,
+		.firmware_chip_id = chip_type,
+		.raw_tp_direction = raw_tp_config,
+		.low_thr_thesh    = H_WIFI_TX_DATA_THROTTLE_LOW_THRESHOLD,
+		.high_thr_thesh   = H_WIFI_TX_DATA_THROTTLE_HIGH_THRESHOLD,
+		.transport_size   = transport_size,
+	};
+	ESP_ERROR_CHECK(send_slave_config(&slave_config));
 
 	transport_delayed_init();
 

@@ -148,6 +148,10 @@ static int esp_spi_hd_read(interface_handle_t *if_handle, interface_buffer_handl
 static int32_t esp_spi_hd_write(interface_handle_t *handle, interface_buffer_handle_t *buf_handle);
 static void esp_spi_hd_deinit(interface_handle_t * handle);
 static esp_err_t esp_spi_hd_reset(interface_handle_t *handle);
+static esp_err_t set_transfer_size(size_t transfer_size);
+
+// initial value for transfer size. Can be changed via `set_transfer_size()`
+static volatile size_t spi_hd_transfer_size = SPI_HD_BUFFER_SIZE;
 
 if_ops_t if_ops = {
 	.init = esp_spi_hd_init,
@@ -155,6 +159,7 @@ if_ops_t if_ops = {
 	.read = esp_spi_hd_read,
 	.reset = esp_spi_hd_reset,
 	.deinit = esp_spi_hd_deinit,
+	.set_transfer_size = set_transfer_size,
 };
 
 #if H_USE_MEMPOOL
@@ -208,7 +213,8 @@ static inline void spi_hd_mempool_destroy(void)
 
 static inline void *spi_hd_buffer_tx_alloc(size_t nbytes, uint need_memset)
 {
-	MEMPOOL_ALLOC(buf_mp_tx_g, nbytes, need_memset);
+	if (nbytes > SPI_HD_BUFFER_SIZE) return NULL;
+	MEMPOOL_ALLOC(buf_mp_tx_g, SPI_HD_BUFFER_SIZE, need_memset);
 }
 
 static inline void spi_hd_buffer_tx_free(void *buf)
@@ -383,7 +389,7 @@ static void esp_spi_hd_get_bus_cfg(spi_bus_config_t * bus_cfg)
 	bus_cfg->data7_io_num = -1;
 
 	bus_cfg->sclk_io_num = GPIO_SCLK;
-	bus_cfg->max_transfer_sz = SPI_HD_BUFFER_SIZE;
+	bus_cfg->max_transfer_sz = spi_hd_transfer_size;
 #if (NUM_DATA_BITS == 4)
 	bus_cfg->flags = SPICOMMON_BUSFLAG_QUAD;
 #elif (NUM_DATA_BITS == 2)
@@ -455,7 +461,6 @@ static void spi_hd_rx_task(void* pvParameters)
 {
 	int i;
 	uint8_t * buf = NULL;
-	esp_err_t ret = ESP_OK;
 	spi_slave_hd_data_t *rx_trans = NULL;
 	spi_slave_hd_data_t *ret_trans = NULL;
 	esp_err_t res;
@@ -475,7 +480,7 @@ static void spi_hd_rx_task(void* pvParameters)
 		buf = spi_hd_buffer_rx_alloc(MEMSET_REQUIRED);
 		rx_trans = spi_hd_trans_rx_alloc(MEMSET_REQUIRED);
 		rx_trans->data = buf;
-		rx_trans->len  = SPI_HD_BUFFER_SIZE;
+		rx_trans->len  = SPI_HD_BUFFER_SIZE; // this is the len of the buffer for transaction
 		res = spi_slave_hd_queue_trans(SPI_HOST, SPI_SLAVE_CHAN_RX,
 				rx_trans, portMAX_DELAY);
 		if (res) {
@@ -501,7 +506,7 @@ static void spi_hd_rx_task(void* pvParameters)
 		// wait for incoming transactions
 		res = spi_slave_hd_get_trans_res(SPI_HOST, SPI_SLAVE_CHAN_RX,
 				&ret_trans, portMAX_DELAY);
-		if (ret) {
+		if (res) {
 			ESP_LOGV(TAG, "spi_slave_hd_get_trans_res returned failure");
 			continue;
 		}
@@ -523,23 +528,16 @@ static void spi_hd_rx_task(void* pvParameters)
 		offset = le16toh(header->offset);
 		flags = header->flags;
 
-		ESP_LOGV(TAG, "Received flags: 0x%02x", flags);
-
-		if (flags & FLAG_POWER_SAVE_STARTED) {
-			ESP_LOGI(TAG, "Host informed starting to power sleep");
-			if (context.event_handler) {
-				context.event_handler(ESP_POWER_SAVE_ON);
-			}
-		} else if (flags & FLAG_POWER_SAVE_STOPPED) {
-			ESP_LOGI(TAG, "Host informed that it waken up");
-			tx_ready_buf_size = 0;
-			if (context.event_handler) {
-				context.event_handler(ESP_POWER_SAVE_OFF);
-			}
+		if (buf_handle.payload_len > spi_hd_transfer_size) {
+			ESP_LOGE(TAG, "%s: err: payload_len[%u] > transfer_size[%u]", __func__,
+					buf_handle.payload_len, (unsigned)spi_hd_transfer_size);
+			// return the transaction back to the rx queue
+			spi_hd_read_done(ret_trans);
+			continue;
 		}
 		if (buf_handle.payload_len < len+offset) {
-			ESP_LOGE(TAG, "%s: err: read_len[%u] < len[%u]+offset[%u]", __func__,
-					buf_handle.payload_len, len, offset);
+			ESP_LOGE(TAG, "%s: err: read_len[%u] < len[%u]+offset[%u], flags[0x%02x]", __func__,
+					buf_handle.payload_len, len, offset, flags);
 			// return the transaction back to the rx queue
 			spi_hd_read_done(ret_trans);
 			continue;
@@ -552,13 +550,30 @@ static void spi_hd_rx_task(void* pvParameters)
 		checksum = compute_checksum(buf_handle.payload, len+offset);
 
 		if (checksum != rx_checksum) {
-			ESP_LOGE(TAG, "%s: cal_chksum[%u] != exp_chksum[%u], drop len[%u] offset[%u]",
-					 __func__, checksum, rx_checksum, len, offset);
+			ESP_LOGE(TAG, "%s: cal_chksum[%u] != exp_chksum[%u], drop len[%u] offset[%u] flags[0x%02x]",
+					 __func__, checksum, rx_checksum, len, offset, flags);
 			// return the transaction back to the rx queue
 			spi_hd_read_done(ret_trans);
 			continue;
 		}
 #endif
+
+		/* Act on power-save flags only after the frame is validated: a corrupted
+		 * frame with FLAG_POWER_SAVE_STOPPED would clear tx_ready_buf_size and
+		 * desync it from the host's rx byte count */
+		ESP_LOGV(TAG, "Received flags: 0x%02x", flags);
+		if (flags & FLAG_POWER_SAVE_STARTED) {
+			ESP_LOGI(TAG, "Host informed starting to power sleep");
+			if (context.event_handler) {
+				context.event_handler(ESP_POWER_SAVE_ON);
+			}
+		} else if (flags & FLAG_POWER_SAVE_STOPPED) {
+			ESP_LOGI(TAG, "Host informed that it waken up");
+			tx_ready_buf_size = 0;
+			if (context.event_handler) {
+				context.event_handler(ESP_POWER_SAVE_OFF);
+			}
+		}
 
 		/* Buffer is valid */
 		buf_handle.if_type = header->if_type;
@@ -571,6 +586,8 @@ static void spi_hd_rx_task(void* pvParameters)
 #if ESP_PKT_STATS
 		if (header->if_type == ESP_STA_IF)
 			pkt_stats.hs_bus_sta_in++;
+		else if (header->if_type == ESP_AP_IF)
+			pkt_stats.hs_bus_ap_in++;
 #endif
 		if (header->if_type == ESP_SERIAL_IF) {
 			xQueueSend(spi_hd_rx_queue[PRIO_Q_SERIAL], &buf_handle, portMAX_DELAY);
@@ -675,11 +692,11 @@ static interface_handle_t * esp_spi_hd_init(void)
 
 	// set our Max Tx/Rx buffer size
 	// host can use this to determine max size of data to transfer
-	value = SPI_HD_BUFFER_SIZE;
+	value = spi_hd_transfer_size;
 	spi_slave_hd_write_buffer(SPI_HOST, SPI_HD_REG_MAX_TX_BUF_LEN,
 			(uint8_t *)&value, sizeof(value));
 
-	value = SPI_HD_BUFFER_SIZE;
+	value = spi_hd_transfer_size;
 	spi_slave_hd_write_buffer(SPI_HOST, SPI_HD_REG_MAX_RX_BUF_LEN,
 			(uint8_t *)&value, sizeof(value));
 
@@ -755,8 +772,8 @@ static void esp_spi_hd_deinit(interface_handle_t * handle)
 
 static esp_err_t esp_spi_hd_reset(interface_handle_t *handle)
 {
-	spi_bus_config_t bus_cfg;
-	spi_slave_hd_slot_config_t slave_hd_cfg;
+	spi_bus_config_t bus_cfg = { 0 };
+	spi_slave_hd_slot_config_t slave_hd_cfg = { 0 };
 	esp_err_t ret = ESP_OK;
 
 	ret = spi_slave_hd_deinit(SPI_HOST);
@@ -799,6 +816,10 @@ static int32_t esp_spi_hd_write(interface_handle_t *handle, interface_buffer_han
 	}
 
 	total_len = buf_handle->payload_len + offset;
+	if (total_len > spi_hd_transfer_size) {
+		ESP_LOGE(TAG, "outgoing data too big: %" PRIu32, total_len);
+		return ESP_FAIL;
+	}
 
 	xSemaphoreTake(mempool_tx_sem, portMAX_DELAY);
 	sendbuf = spi_hd_buffer_tx_alloc(total_len, MEMSET_REQUIRED);
@@ -846,6 +867,8 @@ static int32_t esp_spi_hd_write(interface_handle_t *handle, interface_buffer_han
 #if ESP_PKT_STATS
 	if (header->if_type == ESP_STA_IF)
 		pkt_stats.sta_sh_out++;
+	else if (header->if_type == ESP_AP_IF)
+		pkt_stats.ap_sh_out++;
 	else if (header->if_type == ESP_SERIAL_IF)
 		pkt_stats.serial_tx_total++;
 #endif
@@ -920,10 +943,8 @@ void generate_startup_event(uint8_t cap, uint32_t ext_cap)
 	/* TLV - Extended Capability */
 	*pos = ESP_PRIV_CAP_EXT;            pos++;len++;
 	*pos = LENGTH_4_BYTE;               pos++;len++;
-	*pos = (ext_cap & 0xFF);            pos++;len++;
-	*pos = (ext_cap >> 8) & 0xFF;       pos++;len++;
-	*pos = (ext_cap >> 16) & 0xFF;      pos++;len++;
-	*pos = (ext_cap >> 24) & 0xFF;      pos++;len++;
+	TLV_UINT32_TO_UINT8(ext_cap, pos);
+	len += LENGTH_4_BYTE;
 
 	*pos = ESP_PRIV_TEST_RAW_TP;        pos++;len++;
 	*pos = LENGTH_1_BYTE;               pos++;len++;
@@ -946,10 +967,15 @@ void generate_startup_event(uint8_t cap, uint32_t ext_cap)
 	*pos = ESP_PRIV_FIRMWARE_VERSION;   pos++;len++;
 	*pos = LENGTH_4_BYTE;               pos++;len++;
 	// send fw_version as a little endian 32bit value
-	*pos = (fw_version & 0xff);         pos++;len++;
-	*pos = (fw_version >> 8) & 0xff;    pos++;len++;
-	*pos = (fw_version >> 16) & 0xff;   pos++;len++;
-	*pos = (fw_version >> 24) & 0xff;   pos++;len++;
+	TLV_UINT32_TO_UINT8(fw_version, pos);
+	len += LENGTH_4_BYTE;
+
+	// send current transfer size
+	*pos = ESP_PRIV_TRANSFER_SIZE;      pos++;len++;
+	*pos = LENGTH_4_BYTE;               pos++;len++;
+	// send transfer size as a little endian 32bit value
+	TLV_UINT32_TO_UINT8((unsigned)spi_hd_transfer_size, pos);
+	len += LENGTH_4_BYTE;
 
 	/* TLVs end */
 
@@ -982,4 +1008,25 @@ void generate_startup_event(uint8_t cap, uint32_t ext_cap)
 		spi_hd_buffer_tx_free(buf_handle.payload);
 		spi_hd_trans_tx_free(tx_trans);
 	}
+}
+
+static esp_err_t set_transfer_size(size_t transfer_size)
+{
+	/* transfer size can only be set to SPI_HD_BUFFER_SIZE or
+	 * to ESP_TRANSPORT_SPI_HD_MAX_BUF_SIZE */
+	if ((transfer_size == SPI_HD_BUFFER_SIZE) ||
+			(transfer_size == ESP_TRANSPORT_SPI_HD_MAX_BUF_SIZE)) {
+		spi_hd_transfer_size = transfer_size;
+
+		uint32_t buffer_size = transfer_size;
+		// set our Max Tx/Rx buffer size
+		spi_slave_hd_write_buffer(SPI_HOST, SPI_HD_REG_MAX_TX_BUF_LEN,
+				(uint8_t *)&buffer_size, sizeof(buffer_size));
+		spi_slave_hd_write_buffer(SPI_HOST, SPI_HD_REG_MAX_RX_BUF_LEN,
+				(uint8_t *)&buffer_size, sizeof(buffer_size));
+
+		return ESP_OK;
+	}
+	ESP_LOGE(TAG, "failed to set spi_hd_transfer_size to %u", (unsigned)transfer_size);
+	return ESP_FAIL;
 }
