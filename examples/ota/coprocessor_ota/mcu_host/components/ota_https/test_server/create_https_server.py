@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2025 Espressif Systems (Shanghai) CO LTD
+# SPDX-FileCopyrightText: 2025-2026 Espressif Systems (Shanghai) CO LTD
 # SPDX-License-Identifier: Apache-2.0
 import http.server
 import ssl
 import socket
 import os
 import sys
+from datetime import datetime
 
 def get_local_ip():
     """Get the local IP address of this machine"""
@@ -40,9 +41,18 @@ class CORSHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header('Access-Control-Allow-Headers', '*')
         super().end_headers()
 
+    def my_date_time_string(self):
+        """Date/Time string log output
+
+        Modify as required. Currently prints out time in the local time zone.
+        Follows Apache/NCSA log format, e.g. 19/Nov/2026:17:01:00 +0800.
+        """
+        now = datetime.now().astimezone()
+        return now.strftime("%d/%b/%Y:%H:%M:%S %z")
+
     def log_message(self, format, *args):
         """Enhanced logging"""
-        print(f"[{self.date_time_string()}] {format % args}")
+        print(f"[{self.my_date_time_string()}] {format % args}")
 
 server_address = ('0.0.0.0', port)
 httpd = http.server.HTTPServer(server_address, CORSHTTPRequestHandler)
