@@ -1,5 +1,10 @@
 # Unreleased - Main Branch
 
+- slave: fix -Werror=stringop-overread when copying or inspecting Wi-Fi SSID and password fields by replacing unbounded strlen with strnlen (and %s with %.*s) to honor ESP-IDF's nonstring attribute.
+- switched to single SPI-Full Duplex queue for Tx and Rx on ESP32-C2 to reduce memory pressure
+- added documentation on how to enable Bluetooth and Wi-Fi on ESP32-C2
+  - reduced mempool and buffer sizes to fit Bluetooth
+  - this will reduce Wi-Fi throughput compared to a Wi-Fi only ESP32-C2 (standard ESP-Hosted configuration)
 - host: `hosted_thread_cancel()` frees the static TCB and PSRAM stack when `CONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM` is enabled. `xTaskCreateStatic()` leaves those buffers allocated, so the thread handle now keeps them
   - cancel suspends the task and waits until it is no longer running, then deletes it and frees both allocations. This is required on SMP, where the task can still be executing on another core
 

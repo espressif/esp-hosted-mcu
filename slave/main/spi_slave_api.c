@@ -56,6 +56,13 @@ static const char TAG[] = "SPI_DRIVER";
 #define SPI_RX_QUEUE_SIZE          CONFIG_ESP_SPI_RX_Q_SIZE
 #define SPI_TX_QUEUE_SIZE          CONFIG_ESP_SPI_TX_Q_SIZE
 
+#if CONFIG_IDF_TARGET_ESP32C2
+// use a single queue to minimise mempool memory usage
+#define USE_SINGLE_QUEUE    1
+#else
+#define USE_SINGLE_QUEUE    0
+#endif
+
 // de-assert HS signal on CS, instead of at end of transaction
 #if defined(CONFIG_ESP_SPI_DEASSERT_HS_ON_CS)
 #define HS_DEASSERT_ON_CS (1)
@@ -149,13 +156,21 @@ static uint8_t hosted_constructs_init_done = 0;
 
 static interface_context_t context;
 static interface_handle_t if_handle_g;
+#if !USE_SINGLE_QUEUE
 static SemaphoreHandle_t spi_tx_sem;
 static SemaphoreHandle_t spi_rx_sem;
+#endif
 #if HS_DEASSERT_ON_CS
 static SemaphoreHandle_t wait_cs_deassert_sem;
 #endif
+
+#if USE_SINGLE_QUEUE
+static QueueHandle_t spi_rx_queue;
+static QueueHandle_t spi_tx_queue;
+#else
 static QueueHandle_t spi_rx_queue[MAX_PRIORITY_QUEUES];
 static QueueHandle_t spi_tx_queue[MAX_PRIORITY_QUEUES];
+#endif
 
 static interface_handle_t * esp_spi_init(void);
 static int32_t esp_spi_write(interface_handle_t *handle,
@@ -180,7 +195,11 @@ if_ops_t if_ops = {
 	.set_transfer_size = set_transfer_size,
 };
 
-#define SPI_MEMPOOL_NUM_BLOCKS     ((SPI_TX_QUEUE_SIZE+SPI_RX_QUEUE_SIZE)+SPI_QUEUE_SIZE*2)
+#if USE_SINGLE_QUEUE
+#define SPI_MEMPOOL_NUM_BLOCKS     (SPI_TX_QUEUE_SIZE + SPI_RX_QUEUE_SIZE + SPI_QUEUE_SIZE*2)
+#else
+#define SPI_MEMPOOL_NUM_BLOCKS     ((SPI_TX_QUEUE_SIZE+SPI_RX_QUEUE_SIZE) + SPI_QUEUE_SIZE*2)
+#endif
 
 #if H_USE_MEMPOOL
 static hosted_mempool_t * buf_mp_tx_g;
@@ -215,6 +234,7 @@ static inline void spi_mempool_create(void)
 #endif
 
 	config.block_size = sizeof(spi_slave_transaction_t);
+	config.num_blocks = SPI_QUEUE_SIZE * 2;
 	trans_mp_g = hosted_mempool_create(&config);
 
 	assert(buf_mp_tx_g);
@@ -305,7 +325,11 @@ static inline int find_wifi_tx_throttling_to_be_set(void)
 		return 0;
 	}
 
+#if USE_SINGLE_QUEUE
+	queue_load = uxQueueMessagesWaiting(spi_rx_queue);
+#else
 	queue_load = uxQueueMessagesWaiting(spi_rx_queue[PRIO_Q_OTHERS]);
+#endif
 
 	load_percent = (queue_load*100/SPI_RX_QUEUE_SIZE);
 
@@ -430,8 +454,12 @@ void generate_startup_event(uint8_t cap, uint32_t ext_cap)
 	header->checksum = htole16(compute_checksum(buf_handle.payload, len + sizeof(struct esp_payload_header)));
 #endif
 
+#if USE_SINGLE_QUEUE
+	xQueueSend(spi_tx_queue, &buf_handle, portMAX_DELAY);
+#else
 	xQueueSend(spi_tx_queue[PRIO_Q_OTHERS], &buf_handle, portMAX_DELAY);
 	xSemaphoreGive(spi_tx_sem);
+#endif
 
 	set_dataready_gpio();
 	/* process first data packet here to start transactions */
@@ -468,13 +496,23 @@ static uint8_t * get_next_tx_buffer(uint32_t *len)
 	 *	2. Create a new empty tx buffer and return */
 
 	/* Get buffer from SPI Tx queue */
+#if USE_SINGLE_QUEUE
+	ret = pdTRUE;
+#else
 	ret = xSemaphoreTake(spi_tx_sem, 0);
-	if (pdTRUE == ret)
+#endif
+	if (pdTRUE == ret) {
+#if USE_SINGLE_QUEUE
+		if (pdFALSE == xQueueReceive(spi_tx_queue, &buf_handle, 0)) {
+			ret = pdFALSE;
+		}
+#else
 		if (pdFALSE == xQueueReceive(spi_tx_queue[PRIO_Q_SERIAL], &buf_handle, 0))
 			if (pdFALSE == xQueueReceive(spi_tx_queue[PRIO_Q_BT], &buf_handle, 0))
 				if (pdFALSE == xQueueReceive(spi_tx_queue[PRIO_Q_OTHERS], &buf_handle, 0))
 					ret = pdFALSE;
-
+#endif
+	}
 	if (ret == pdTRUE && buf_handle.payload) {
 		if (len) {
 #if ESP_PKT_STATS
@@ -587,6 +625,10 @@ static int process_spi_rx(interface_buffer_handle_t *buf_handle)
 	else if (buf_handle->if_type == ESP_AP_IF)
 		pkt_stats.hs_bus_ap_in++;
 #endif
+
+#if USE_SINGLE_QUEUE
+	xQueueSend(spi_rx_queue, buf_handle, portMAX_DELAY);
+#else
 	if (header->if_type == ESP_SERIAL_IF) {
 		xQueueSend(spi_rx_queue[PRIO_Q_SERIAL], buf_handle, portMAX_DELAY);
 	} else if (header->if_type == ESP_HCI_IF) {
@@ -594,8 +636,9 @@ static int process_spi_rx(interface_buffer_handle_t *buf_handle)
 	} else {
 		xQueueSend(spi_rx_queue[PRIO_Q_OTHERS], buf_handle, portMAX_DELAY);
 	}
-
 	xSemaphoreGive(spi_rx_sem);
+#endif
+
 	return 0;
 }
 
@@ -755,7 +798,9 @@ static interface_handle_t * esp_spi_init(void)
 #endif
 
 	esp_err_t ret = ESP_OK;
+#if !USE_SINGLE_QUEUE
 	uint16_t prio_q_idx = 0;
+#endif
 
 	/* Configuration for the SPI bus */
 	spi_bus_config_t buscfg={
@@ -856,6 +901,13 @@ static interface_handle_t * esp_spi_init(void)
 	if_handle_g.state = ACTIVE;
 
 	if (!hosted_constructs_init_done) {
+#if USE_SINGLE_QUEUE
+		spi_rx_queue = xQueueCreate(SPI_RX_QUEUE_SIZE, sizeof(interface_buffer_handle_t));
+		assert(spi_rx_queue != NULL);
+
+		spi_tx_queue = xQueueCreate(SPI_TX_QUEUE_SIZE, sizeof(interface_buffer_handle_t));
+		assert(spi_tx_queue != NULL);
+#else
 		spi_tx_sem = xSemaphoreCreateCounting(SPI_TX_QUEUE_SIZE*3, 0);
 		assert(spi_tx_sem != NULL);
 		spi_rx_sem = xSemaphoreCreateCounting(SPI_RX_QUEUE_SIZE*3, 0);
@@ -868,6 +920,7 @@ static interface_handle_t * esp_spi_init(void)
 			spi_tx_queue[prio_q_idx] = xQueueCreate(SPI_TX_QUEUE_SIZE, sizeof(interface_buffer_handle_t));
 			assert(spi_tx_queue[prio_q_idx] != NULL);
 		}
+#endif
 
 		assert(xTaskCreate(spi_transaction_post_process_task , "spi_post_process_task" ,
 					CONFIG_ESP_HOSTED_DEFAULT_TASK_STACK_SIZE, NULL,
@@ -948,17 +1001,23 @@ static int32_t esp_spi_write(interface_handle_t *handle, interface_buffer_handle
 				offset+buf_handle->payload_len));
 #endif
 
+#if USE_SINGLE_QUEUE
+	xQueueSend(spi_tx_queue, &tx_buf_handle, portMAX_DELAY);
+#else
 	if (header->if_type == ESP_SERIAL_IF)
 		xQueueSend(spi_tx_queue[PRIO_Q_SERIAL], &tx_buf_handle, portMAX_DELAY);
 	else if (header->if_type == ESP_HCI_IF)
 		xQueueSend(spi_tx_queue[PRIO_Q_BT], &tx_buf_handle, portMAX_DELAY);
 	else
 		xQueueSend(spi_tx_queue[PRIO_Q_OTHERS], &tx_buf_handle, portMAX_DELAY);
+#endif
 
 	/* indicate waiting data on ready pin */
 	set_dataready_gpio();
 
+#if !USE_SINGLE_QUEUE
 	xSemaphoreGive(spi_tx_sem);
+#endif
 
 	return buf_handle->payload_len;
 }
@@ -975,21 +1034,29 @@ static int esp_spi_read(interface_handle_t *if_handle, interface_buffer_handle_t
 		return ESP_FAIL;
 	}
 
+#if !USE_SINGLE_QUEUE
 	if (likely(spi_rx_sem)) {
 		xSemaphoreTake(spi_rx_sem, portMAX_DELAY);
 	}
+#endif
 	if (unlikely(if_handle->state < DEACTIVE)) {
 		ESP_LOGE(TAG, "spi slave bus inactive\n");
 		return ESP_FAIL;
 	}
 
+#if USE_SINGLE_QUEUE
+	if (pdFALSE == xQueueReceive(spi_rx_queue, buf_handle, portMAX_DELAY)) {
+		ESP_LOGI(TAG, "%s No element in rx queue", __func__);
+		return ESP_FAIL;
+	}
+#else
 	if (pdFALSE == xQueueReceive(spi_rx_queue[PRIO_Q_SERIAL], buf_handle, 0))
 		if (pdFALSE == xQueueReceive(spi_rx_queue[PRIO_Q_BT], buf_handle, 0))
 			if (pdFALSE == xQueueReceive(spi_rx_queue[PRIO_Q_OTHERS], buf_handle, 0)) {
 				ESP_LOGI(TAG, "%s No element in rx queue", __func__);
 		return ESP_FAIL;
 	}
-
+#endif
 	return buf_handle->payload_len;
 }
 
