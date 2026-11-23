@@ -414,8 +414,8 @@ int eh_host_mcu_transport_process_init_event(const uint8_t *evt_buf, uint16_t le
         else
             target_size = MAX_SDIO_BUFFER_SIZE;
 
-        if (s_slave_sdio_streaming_mode && !slave_tx_q_size &&
-            !eh_host_mcu_transport_sdio_sw_aggr_negotiated()) {
+        if (!eh_host_mcu_transport_sdio_sw_aggr_negotiated() &&
+                (!saw_sdio_mode_tlv || (s_slave_sdio_streaming_mode && !slave_tx_q_size))) {
             ESP_LOGW(TAG, "co-processor TX queue size is unknown");
             ESP_LOGW(TAG, "SDIO RX staging buffers stay dynamic; a later alloc may fail");
             target_size = 0;
