@@ -4,46 +4,30 @@ Host in **deep sleep**, coprocessor (CP) in **light sleep**, network-split. The
 CP keeps the Wi-Fi association alive while the host sleeps and wakes it on
 host-bound traffic. This page shows the measured parked current.
 
-Bench: ESP32-P4 host + ESP32-C5 CP, 2.4 GHz AP, JS110 Joulescope on the C5 rail.
+## ESP32-C5 on 2.4 GHz and 5 GHz
 
-## Modem power-save current
+Bench: P4X-C5 core board v1.2, JS320 on `C5_3V3` (J35), `WIFI_PS_MIN_MODEM`,
+beacon 100 TU, CP light-sleep minimum CPU 48 MHz (default). The P4 in deep
+sleep adds 0.016 mA on its own rail.
 
-Steady parked current at two averaging windows: the **30 s** Joulescope marker
-(µ, the value annotated on each graph) and the **full run** (each capture ran
-≥30 min — the longer runs converge to the same value).
-`WIFI_PS_MAX_MODEM` wakes every N listen intervals; `WIFI_PS_MIN_MODEM` wakes on
-the AP's DTIM, so the listen interval does not apply to it.
+| AP case | QA limit | This example (C5 CP) | Single-chip C5 (IDF) |
+|---|:-:|:-:|:-:|
+| 2.4 GHz DTIM 1 | 2.05 mA | 1.42 mA | 1.31 mA |
+| 2.4 GHz DTIM 3 | 1.05 mA | 0.63 mA ¹ | 0.66 mA |
+| 2.4 GHz DTIM 10 | 0.65 mA | 0.37 mA | 0.41 mA |
+| 5 GHz DTIM 3 | 1.05 mA | 0.75 mA ¹ | 0.56 mA |
+| 5 GHz DTIM 10 | 0.65 mA | 0.39 mA | 0.44 mA |
 
-| power-save mode     | listen interval | 30 s marker | full run (≥30 min) |
-|---------------------|:---------------:|:-----------:|:------------------:|
-| `WIFI_PS_MAX_MODEM` | 3               | 1.95 mA     | 2.06 mA            |
-| `WIFI_PS_MAX_MODEM` | 6               | 1.13 mA     | 1.02 mA            |
-| `WIFI_PS_MAX_MODEM` | 10              | 1.02 mA     | 1.08 mA            |
-| `WIFI_PS_MIN_MODEM` | n/a (DTIM)      | 3.87 mA     | 3.00 mA            |
+¹ Measured with CP light-sleep minimum CPU 12 MHz; the other rows use the 48 MHz default.
 
-A longer listen interval lowers MAX_MODEM current; MIN_MODEM wakes far more often
-(every DTIM) and draws the most.
-
-![MAX_MODEM, listen interval 3 — 1.95 mA](image/hosted_max_modem_listen3.jpg)
-
-![MAX_MODEM, listen interval 6 — 1.13 mA](image/hosted_max_modem_listen6.jpg)
-
-![MAX_MODEM, listen interval 10 — 1.02 mA](image/hosted_max_modem_listen10.jpg)
-
-![MIN_MODEM (wakes on DTIM) — 3.87 mA](image/hosted_min_modem.jpg)
-
-## Across transports
-
-All four transports (SDIO, SPI full-/half-duplex, UART) light-sleep at similar
-levels — parked around 2–3 mA, settling to a ~1.3 mA floor. The transport does
-not materially change the parked current.
+![C5 5 GHz DTIM 10 — 0.31 mA](image/c5_5g_dtim10_cp_min_48mhz.svg)
 
 ## Try it
 
 Build and flash the example (see the [readme](README.md)), connect to your AP,
 and put the host to sleep. To read the parked current you need a current meter
 in the coprocessor's supply rail; the numbers above were taken with a Joulescope
-JS110.
+JS320.
 
 For an automated build → flash → sleep/wake → verify loop, the `test/` folder
 has a soak harness:

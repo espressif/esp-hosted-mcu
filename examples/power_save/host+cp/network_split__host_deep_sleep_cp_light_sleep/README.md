@@ -11,6 +11,63 @@ back at full clock before the bus comes up.
 The host project lives under `esp_host/` — esp_pm, RTC GPIO wake
 source, iperf REPL, wifi-cmd glue are ESP-IDF-only.
 
+## How low power works
+
+**Default:** flash both, connect, put the host to sleep. Nothing else to configure.
+
+```mermaid
+sequenceDiagram
+    actor You
+    participant Host as Host (ESP32-P4)
+    participant CP as CP (ESP32-C5)
+    participant AP
+
+    Note over Host,CP: Defaults: Wi-Fi minimum modem, listen interval 3,<br/>CP light sleep Maximum
+    Host->>CP: power-save mode (RPC, at boot)
+    You->>Host: Using cli/api<br/>sta SSID PASSWORD
+    Host->>CP: Wi-Fi config + listen interval (RPC)
+    CP->>AP: associate
+    You->>Host: Using cli/api<br/>host_power_save
+    Note over Host: deep sleep
+    loop idle
+        Note over CP: light sleep, wakes for each DTIM beacon
+        AP-->>CP: beacon
+    end
+    AP->>CP: incoming traffic
+    alt Host wake-up needed? (customisable)
+        CP->>Host: wake GPIO
+        Note over Host: wakes and reuses the CP's link
+    else CP-owned port, or multicast/broadcast (default)
+        Note over CP: handles or drops it, host stays asleep
+    end
+```
+
+### Optional changes
+
+| I want… | Change | Trade-off |
+|---|---|---|
+| Lowest possible current, highest battery conservation | Console `ps max`, and `menuconfig → Host power save example → STA listen interval` (for example 10) | CP may miss broadcast frames. Gains most when the AP's DTIM is short |
+| CP console while debugging | `menuconfig → Example: CP Light Sleep on Host Deep Sleep → CP Light Sleep Power Management → Minimum` | Higher current |
+| Wake the host on multicast/broadcast too | CP `menuconfig → ESP-Hosted → Configure coprocessor → Features → Host Power Save → Do not wake the host for multicast or broadcast IP` → off | More host wake-ups |
+| Steadier sleep timing on my own board | Add `CONFIG_RTC_CLK_SRC_EXT_CRYS=y` only if the board has a 32 kHz crystal on the CP | None; without the crystal IDF falls back to the internal RC with a warning |
+
+## Power at a glance
+
+ESP32-P4 host in deep sleep + ESP32-C5 CP in light sleep, `WIFI_PS_MIN_MODEM`.
+Average current on the C5 rail; the P4 rail adds 0.016 mA.
+
+| AP case | QA limit | This example (C5 CP) | Single-chip C5 (IDF) |
+|---|:-:|:-:|:-:|
+| 2.4 GHz DTIM 1 | 2.05 mA | 1.42 mA | 1.31 mA |
+| 2.4 GHz DTIM 3 | 1.05 mA | 0.63 mA ¹ | 0.66 mA |
+| 2.4 GHz DTIM 10 | 0.65 mA | 0.37 mA | 0.41 mA |
+| 5 GHz DTIM 3 | 1.05 mA | 0.75 mA ¹ | 0.56 mA |
+| 5 GHz DTIM 10 | 0.65 mA | 0.39 mA | 0.44 mA |
+
+¹ Measured with CP light-sleep minimum CPU 12 MHz; the other rows use the 48 MHz default.
+
+Details, method and graphs: [`power_measurements.md`](power_measurements.md).
+
 ## Supported Platforms and Transports
 
 ### Supported Coprocessors
@@ -110,12 +167,12 @@ The CP light-sleep behaviour comes from this example's own `Kconfig.projbuild` m
 ```text
 Example: CP Light Sleep on Host Deep Sleep
 └── CP Light Sleep Power Management
-     ├── (X) Disabled                                  <── default
+     ├── ( ) Disabled
      ├── ( ) Minimum Power Saving (development mode)
-     ├── ( ) Maximum Power Saving (production mode)
+     ├── (X) Maximum Power Saving (production mode)    <── set by sdkconfig.defaults
      └── ( ) Manual (I'll configure everything myself)
      └── Light Sleep Parameters                        ← shown once a mode is enabled
-          └── (10) Minimum CPU frequency (MHz)          ← ESP32-C6 default
+          └── (10) Minimum CPU frequency (MHz)          ← ESP32-C6 default; ESP32-C5: 48
 ```
 
 CP dependency config is **pre-set in `sdkconfig.defaults`** (do not remove):
@@ -184,6 +241,20 @@ Component config
                               └── ( ) Low
 ```
 
+Wi-Fi power save comes from this example's own menu (top level in `menuconfig`). The host sends both settings to the CP, which applies them to its Wi-Fi. They apply in both control modes:
+
+```text
+Host power save example
+├── Control
+│    ├── (X) Console                    <── default: drive from the prompt (`sta`, `ps`, `host_power_save`)
+│    └── ( ) Kconfig                    ← connect at boot with the SSID and password set in this menu
+├── Wi-Fi power save mode
+│    ├── ( ) none
+│    ├── (X) minimum modem              <── default: wake every DTIM beacon
+│    └── ( ) maximum modem              ← wake every listen interval; lower current, may miss broadcast
+└── (3) STA listen interval (beacons)   ← applies under maximum modem only
+```
+
 The host-side `Host Wakeup GPIO Level` must match the slave-side setting above. Network-split port ranges (host 49152–61439 / CP 61440–65535) and the Wi-Fi extensions (ITWT, DPP, ENT over `esp_wifi_remote_glue`) are preset in `sdkconfig.defaults`.
 
 Host dependency config is **pre-set in `sdkconfig.defaults`** (do not remove):
@@ -245,4 +316,3 @@ eh.py -p <host_usb_serial_port> flash monitor
   for the CP-side light-sleep integration details, and
   [`esp_host/readme_iperf.md`](esp_host/readme_iperf.md) for
   the throughput playbook.
-
