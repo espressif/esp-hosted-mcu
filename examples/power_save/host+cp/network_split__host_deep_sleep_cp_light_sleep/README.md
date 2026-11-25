@@ -49,6 +49,7 @@ sequenceDiagram
 | Lowest possible current, highest battery conservation | Console `ps max`, and `menuconfig → Host power save example → STA listen interval` (for example 10) | CP may miss broadcast frames. Gains most when the AP's DTIM is short |
 | CP console while debugging | `menuconfig → Example: CP Light Sleep on Host Deep Sleep → CP Light Sleep Power Management → Minimum` | Higher current |
 | Wake the host on multicast/broadcast too | CP `menuconfig → ESP-Hosted → Configure coprocessor → Features → Host Power Save → Do not wake the host for multicast or broadcast IP` → off | More host wake-ups |
+| CP chip has PSRAM (for example ESP32-C5HR8 on the P4-C5 core board) | `menuconfig → Example: CP Light Sleep on Host Deep Sleep → CP chip has PSRAM` | None; QA power numbers are with it on. Without it the PSRAM CS pin leaks about 0.4 mA in light sleep |
 | Steadier sleep timing on my own board | Add `CONFIG_RTC_CLK_SRC_EXT_CRYS=y` only if the board has a 32 kHz crystal on the CP | None; without the crystal IDF falls back to the internal RC with a warning |
 
 ## Power at a glance

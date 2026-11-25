@@ -1,5 +1,17 @@
 menu "Example: CP Light Sleep on Host Deep Sleep"
 
+	config EH_EXAMPLE_CP_HAS_PSRAM
+		bool "CP chip has PSRAM"
+		depends on SOC_SPIRAM_SUPPORTED
+		default n
+		select SPIRAM
+		help
+			Set if the CP chip has PSRAM (for example ESP32-C5HR8).
+			PSRAM stays powered in light sleep. Without SPIRAM, its CS pin
+			floats and leaks about 0.4 mA.
+			Do not set on a chip without PSRAM: boot stops with
+			"Failed to init external RAM".
+
 	choice ESP_HOSTED_CP_LIGHT_SLEEP_POWER_MODE
 		prompt "CP Light Sleep Power Management"
 		default ESP_HOSTED_CP_LIGHT_SLEEP_POWER_DISABLED
