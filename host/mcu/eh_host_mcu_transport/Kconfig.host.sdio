@@ -4,6 +4,79 @@
 if ESP_HOSTED_HOST_TRANSPORT_BUS_SDIO
 	menu "SDIO Configuration"
 
+	config ESP_HOSTED_HOST_SDIO_TASK_AFFINITY
+		int "SDIO worker core placement (ESP32-P4)"
+		depends on IDF_TARGET_ESP32P4 && !FREERTOS_UNICORE
+		range 0 2
+		default 0
+		help
+		  0: the four SDIO workers are not pinned (unchanged).
+		  1: all four on core 0.
+		  2: the bus workers (read, write) on core 0, the RX drain and
+		     the Wi-Fi handoff on core 1.
+		  Priorities, buffers, clocks and the protocol are unchanged.
+
+	config ESP_HOSTED_HOST_SDIO_RX_STAGING_PREFER_SRAM
+		bool "Prefer internal RAM for the RX staging slots (ESP32-P4)"
+		depends on IDF_TARGET_ESP32P4 && ESP_HOSTED_HOST_SDIO_RX_STREAMING_MODE
+		default n
+		help
+		  Allocate the streaming RX staging slots from internal DMA RAM
+		  while at least 96 KiB of it would stay free, and fall back to
+		  the usual allocator otherwise. The check is advisory: other
+		  allocations may race it. Slot size and count are unchanged.
+
+	config ESP_HOSTED_HOST_SDIO_TX_ACK_BATCH
+		bool "Batch queued TCP ACKs in one TX aggregate"
+		depends on IDF_TARGET_ESP32P4 && ESP_HOSTED_HOST_SDIO_RX_STREAMING_MODE
+		default n
+		help
+		  In negotiated SW_AGGR mode, small frames are sent one per
+		  transfer for latency. With this on, up to four pure IPv4 TCP
+		  ACKs that are already queued share one transfer. There is no
+		  timer and no wait; other small frames keep the bypass and lane
+		  priority is checked for each frame. No new memory, no change
+		  on the co-processor or on the wire.
+
+	config ESP_HOSTED_HOST_SDIO_RX_CHAIN
+		int "Chained RX reads: reads in a row without an interrupt"
+		depends on IDF_TARGET_ESP32P4 && ESP_HOSTED_HOST_SDIO_RX_STREAMING_MODE
+		range 0 16
+		default 0
+		help
+		  After a successful read, read the slave's length register again
+		  at once and keep reading while data is waiting, at most this
+		  many reads in a row, instead of sleeping until the next SDIO
+		  interrupt. The bus lock is released and the task yields
+		  between two reads, so TX keeps its turn. A look that finds
+		  nothing ends the chain. 0 keeps one read per interrupt.
+		  No new memory, no change on the co-processor or on the wire.
+
+	config ESP_HOSTED_HOST_SDIO_RX_LAZY_CLEAR
+		bool "Clear NEW_PACKET only when the slave is empty"
+		depends on ESP_HOSTED_HOST_SDIO_RX_CHAIN != 0
+		default n
+		help
+		  In SW_AGGR mode the co-processor waits until the host has read
+		  its aggregate before it packs the next one, so every SDIO
+		  command between its announcement and the data read keeps it
+		  waiting. Clearing NEW_PACKET there is one such command. With
+		  this on, NEW_PACKET stays set while data keeps coming and is
+		  cleared when the length register reads zero, followed by one
+		  more look, so a packet queued around the clear is not missed.
+		  Other interrupt bits are still cleared as soon as they are seen.
+
+	config ESP_HOSTED_HOST_SDIO_RX_SINGLE_COPY
+		bool "Copy Wi-Fi RX payloads once (ESP32-P4)"
+		depends on IDF_TARGET_ESP32P4 && ESP_HOSTED_HOST_SDIO_RX_STREAMING_MODE
+		default n
+		help
+		  Copy each STA/AP payload from the staging slot straight into
+		  the heap buffer handed to Wi-Fi, instead of into a mempool
+		  buffer first and into a second heap buffer afterwards. Queue
+		  order, the RPC and Bluetooth paths and the protocol are
+		  unchanged; if the allocation fails, the usual path is taken.
+
 	# ── Slot selection ──────────────────────────────────────────────────
 
 	choice ESP_HOSTED_SDIO_SLOT_CHOICE

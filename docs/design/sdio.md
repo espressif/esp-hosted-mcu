@@ -76,6 +76,33 @@ The boot log for this setting is `preallocated 1 SDIO RX staging slot(s)`.
 
 ---
 
+## ESP32-P4 host RX options
+
+Six settings under **SDIO Configuration**, for an ESP32-P4 host in stream mode. All are off by default, and each can be turned on alone; none changes the co-processor or the wire format.
+
+| Setting | What it changes |
+|---|---|
+| `CONFIG_ESP_HOSTED_HOST_SDIO_TASK_AFFINITY` | `0` leaves the four SDIO tasks unpinned. `1` pins all four to core 0. `2` pins read and write to core 0, and the RX drain and the Wi-Fi handoff to core 1 |
+| `CONFIG_ESP_HOSTED_HOST_SDIO_RX_STAGING_PREFER_SRAM` | Takes the staging slots from internal DMA RAM while 96 KiB of it would stay free, otherwise from the usual allocator |
+| `CONFIG_ESP_HOSTED_HOST_SDIO_RX_SINGLE_COPY` | Copies each STA/AP payload from the staging slot into the buffer handed to Wi-Fi, instead of into a packet buffer first and a second copy afterwards. If that allocation fails, the usual path is taken |
+| `CONFIG_ESP_HOSTED_HOST_SDIO_TX_ACK_BATCH` | In SW_AGGR, up to four pure IPv4 TCP ACKs that are already queued share one transfer, where each small frame used to go alone. No timer and no wait |
+| `CONFIG_ESP_HOSTED_HOST_SDIO_RX_CHAIN` | After a read, reads the slave's length register again at once and keeps reading while data waits, at most this many reads in a row, instead of sleeping until the next interrupt. The bus lock is released and the task yields between two reads |
+| `CONFIG_ESP_HOSTED_HOST_SDIO_RX_LAZY_CLEAR` | Needs chained reads. Leaves NEW_PACKET set while data keeps coming and clears it when the length register reads zero, then looks once more. In SW_AGGR the co-processor waits until its aggregate is read, and the clear before the read was one more command on that wait |
+
+```ini
+CONFIG_ESP_HOSTED_HOST_SDIO_TASK_AFFINITY=2
+CONFIG_ESP_HOSTED_HOST_SDIO_RX_STAGING_PREFER_SRAM=y
+CONFIG_ESP_HOSTED_HOST_SDIO_RX_STAGING_SLOTS=3
+CONFIG_ESP_HOSTED_HOST_SDIO_RX_SINGLE_COPY=y
+CONFIG_ESP_HOSTED_HOST_SDIO_TX_ACK_BATCH=y
+CONFIG_ESP_HOSTED_HOST_SDIO_RX_CHAIN=4
+CONFIG_ESP_HOSTED_HOST_SDIO_RX_LAZY_CLEAR=y
+```
+
+These were measured together, with an ESP32-C6 co-processor on ESP-Hosted 3.1.0, SDIO 4-bit at 40 MHz and ESP-IDF 6.1.1. Other co-processors and hosts are not tested.
+
+---
+
 ## MCU host packet buffers
 
 On the MCU host, every frame that is about to be written, and every frame copied out of an SDIO read, uses one DMA buffer of the maximum SDIO frame size (1536 bytes). RX staging slots stay on their own: they hold the whole read (one aggregate in stream mode) until those frames are split out. In packet mode the read itself is one of these frame buffers.
