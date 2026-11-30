@@ -1,5 +1,11 @@
 # Unreleased
 
+- host/sdio: an RX frame whose header gives an offset or length past the bytes actually read is dropped. Before, the header was read before the NULL check, and the copy could read past the staging slot
+- host/sdio: an RX frame the queue refuses is freed instead of leaked
+- host/sdio: with more than two staging slots, the wake-ups of the drain task are counted instead of folded into one, and on ESP32-P4 the count of filled slots, shared by tasks on both cores, is atomic
+- host/sdio: the Wi-Fi RX payload copy prefers PSRAM when there is PSRAM. With a large TCP window, the copies the network stack still holds used up internal RAM, and `bus_rx: payload copy alloc failed` dropped frames
+- host/sdio: the `stream-rx drop` log line printed a value it was never given
+
 - host: `esp_hosted_get_coprocessor_app_desc()` asks the co-processor for its app descriptor again, as in 2.x. Before, 3.x returned only the ESP-Hosted version in `version` and left the other fields empty. If the co-processor answers with an error, the call returns that error, for example `ESP_ERR_NOT_SUPPORTED` when the co-processor has no handler
 - cp: the app descriptor always includes the ELF SHA-256, so the host can identify the co-processor image. `CONFIG_ESP_HOSTED_ALLOW_FULL_APP_DESC` (from 2.x) is back and adds the other fields
 

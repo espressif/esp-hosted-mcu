@@ -42,6 +42,10 @@
 
 #include "esp_err.h"
 #include "esp_log.h"
+#include "esp_heap_caps.h"
+#if defined(CONFIG_IDF_TARGET_ESP32P4) && CONFIG_IDF_TARGET_ESP32P4
+#include <stdatomic.h>
+#endif
 
 #include "eh_host_port_err.h"
 #include "eh_host_port_dma.h"
@@ -260,7 +264,11 @@ typedef struct {
 	buf_info_t buffer[EH_HOST_PORT_SDIO_RX_STAGING_SLOTS];
 	int head;               /* producer: next slot to fill */
 	int tail;               /* consumer: next slot to drain */
-	int count;              /* slots filled and awaiting drain */
+#if defined(CONFIG_IDF_TARGET_ESP32P4) && CONFIG_IDF_TARGET_ESP32P4
+	_Atomic int count;      /* release/acquire via seq_cst; shared by both workers */
+#else
+	int count;
+#endif
 } double_buf_t;
 
 static double_buf_t double_buf;
@@ -268,7 +276,8 @@ static double_buf_t double_buf;
 /* Reset ring cursors to empty (buffers themselves are freed separately). */
 static inline void sdio_rx_ring_reset(void)
 {
-	double_buf.head = double_buf.tail = double_buf.count = 0;
+	double_buf.head = double_buf.tail = 0;
+	double_buf.count = 0;
 }
 
 #if EH_HOST_PORT_SDIO_HOST_RX_MODE == EH_HOST_PORT_SDIO_HOST_STREAMING_MODE
@@ -1162,19 +1171,21 @@ static void sdio_write_task(void *pvParameters)
 	}
 }
 
-static int is_valid_sdio_rx_packet(uint8_t *rxbuff_a, uint16_t *len_a, uint16_t *offset_a)
+static int is_valid_sdio_rx_packet(uint8_t *rxbuff_a, uint32_t available, uint16_t *len_a, uint16_t *offset_a)
 {
 	struct esp_payload_header * h = (struct esp_payload_header *)rxbuff_a;
 	uint16_t len = 0, offset = 0;
 	uint16_t rx_checksum = 0, checksum = 0;
 	uint8_t is_wakeup_pkt = 0;
 
-	UPDATE_HEADER_RX_PKT_NO(h);
-	if (!h || !len_a || !offset_a)
+	if (!h || available < sizeof(*h) || !len_a || !offset_a)
 		return 0;
+	UPDATE_HEADER_RX_PKT_NO(h);
 
 	len = le16toh(h->len);
 	offset = le16toh(h->offset);
+	if (offset > available || len > available - offset)
+		return 0;
 	is_wakeup_pkt = h->flags & FLAG_WAKEUP_PKT;
 
 	if (is_wakeup_pkt && len<1500) {
@@ -1250,7 +1261,10 @@ static esp_err_t sdio_push_pkt_to_queue(uint8_t * rxbuff, uint16_t len, uint16_t
 		return ESP_FAIL;
 	}
 
-	eh_host_port_queue_send(from_slave_queue[pkt_prio], &buf_handle, EH_HOST_PORT_WAIT_FOREVER);
+	if (eh_host_port_queue_send(from_slave_queue[pkt_prio], &buf_handle, EH_HOST_PORT_WAIT_FOREVER)) {
+		sdio_buffer_free(rxbuff);
+		return ESP_FAIL;
+	}
 	eh_host_port_sem_post(sem_from_slave_queue);
 	return ESP_OK;
 
@@ -1279,7 +1293,7 @@ static esp_err_t sdio_packet_push_data_to_queue(uint8_t * buf, uint32_t buf_len)
 	uint16_t len = 0;
 	uint16_t offset = 0;
 
-	if (!is_valid_sdio_rx_packet(buf, &len, &offset)) {
+	if (!is_valid_sdio_rx_packet(buf, buf_len, &len, &offset)) {
 		ESP_LOGW(TAG, "Dropping packet");
 		sdio_buffer_free(buf);
 		return ESP_FAIL;
@@ -1309,7 +1323,7 @@ static esp_err_t sdio_push_aggr_to_queue(uint8_t *buf, uint32_t buf_len)
 		if (le16toh(dh->len) == 0)
 			goto out_ok;                        /* terminator or block pad */
 
-		if (!is_valid_sdio_rx_packet(buf, &len, &offset)) {
+		if (!is_valid_sdio_rx_packet(buf, buf_len, &len, &offset)) {
 			sdio_rx_stream_drops++;
 			ESP_LOGE(TAG, "aggr rx: invalid sub-frame (drop#%lu, remaining=%lu of "
 			         "aggr_len=%lu, subframes_ok=%u)",
@@ -1409,7 +1423,9 @@ static esp_err_t sdio_streaming_push_data_to_queue(uint8_t * buf, uint32_t buf_l
 	}
 
 	do {
-		if (!is_valid_sdio_rx_packet(buf, &len, &offset)) {
+		if (buf_len < sizeof(struct esp_payload_header))
+			return ESP_FAIL;
+		if (!is_valid_sdio_rx_packet(buf, buf_len, &len, &offset)) {
 			/* Drop rest of stream — undecodable after this error. */
 			struct esp_payload_header *dh = (struct esp_payload_header *)buf;
 
@@ -1430,7 +1446,8 @@ static esp_err_t sdio_streaming_push_data_to_queue(uint8_t * buf, uint32_t buf_l
 				ESP_LOG_BUFFER_HEX_LEVEL(TAG, buf, (buf_len < 32) ? buf_len : 32, ESP_LOG_ERROR);
 			} else {
 				ESP_LOGE(TAG, "stream-rx drop#%lu remaining=%lu",
-				         (unsigned long)sdio_rx_stream_drops);
+				         (unsigned long)sdio_rx_stream_drops,
+				         (unsigned long)buf_len);
 			}
 			return ESP_FAIL;
 		}
@@ -1857,8 +1874,16 @@ static void sdio_process_rx_task(void *pvParameters)
 		} else if((buf_handle->if_type == ESP_STA_IF) ||
 				(buf_handle->if_type == ESP_AP_IF)) {
 				if (chan_arr[buf_handle->if_type] && chan_arr[buf_handle->if_type]->rx) {
-					/* TODO: abstract heap_caps_malloc */
-					uint8_t * copy_payload = (uint8_t *)malloc(buf_handle->payload_len);
+					/* The network stack may keep this copy after the frame is
+					 * released, so prefer PSRAM: queued Wi-Fi RX payloads must not
+					 * exhaust internal RAM. CPU-only, not an SDIO DMA buffer. */
+					uint8_t *copy_payload = NULL;
+#if defined(CONFIG_SPIRAM) && CONFIG_SPIRAM
+					copy_payload = heap_caps_malloc(buf_handle->payload_len,
+							MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#endif
+					if (!copy_payload)
+						copy_payload = malloc(buf_handle->payload_len);
 					assert(buf_handle->payload_len);
 					assert(buf_handle->payload);
 					if (!copy_payload) {
@@ -2087,7 +2112,8 @@ static void *bus_init_internal(void)
 
 	check_if_max_freq_used();
 
-	memset(&double_buf, 0, sizeof(double_buf_t));
+	/* Not the whole struct: count may be atomic. */
+	memset(&double_buf.buffer, 0, sizeof(double_buf.buffer));
 	sdio_rx_ring_reset();
 #if EH_HOST_PORT_SDIO_HOST_RX_MODE == EH_HOST_PORT_SDIO_HOST_STREAMING_MODE
 	sdio_rx_staging_target_size = 0;
@@ -2095,7 +2121,9 @@ static void *bus_init_internal(void)
 	sdio_rx_staging_prealloc_done = false;
 #endif
 
-	sem_double_buf_xfer_data = eh_host_port_sem_create();
+	/* Counting: with more than two staging slots, several published slots
+	 * may be waiting, and a binary semaphore would fold their wake-ups. */
+	sem_double_buf_xfer_data = eh_host_port_sem_create_counting(EH_HOST_PORT_SDIO_RX_STAGING_SLOTS);
 	assert(sem_double_buf_xfer_data);
 	eh_host_port_sem_try_wait(sem_double_buf_xfer_data);
 
