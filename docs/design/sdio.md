@@ -99,7 +99,7 @@ CONFIG_ESP_HOSTED_HOST_SDIO_RX_CHAIN=4
 CONFIG_ESP_HOSTED_HOST_SDIO_RX_LAZY_CLEAR=y
 ```
 
-These were measured together, with an ESP32-C6 co-processor on ESP-Hosted 3.1.0, SDIO 4-bit at 40 MHz and ESP-IDF 6.1.1. Other co-processors and hosts are not tested.
+Tested with an ESP32-C6 co-processor on ESP-Hosted 3.1.0, SDIO 4-bit at 40 MHz and ESP-IDF 6.1.1. The first five were measured together against the unchanged driver; the chained reads and the late clear only in use, without a controlled comparison. Other co-processors and hosts are not tested.
 
 ---
 
