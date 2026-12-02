@@ -1,5 +1,17 @@
 menu "Example: CP Light Sleep on Host Deep Sleep"
 
+	config EH_EXAMPLE_CP_HAS_PSRAM
+		bool "CP chip has PSRAM"
+		depends on SOC_SPIRAM_SUPPORTED
+		default n
+		select SPIRAM
+		help
+			Set if the CP chip has PSRAM (for example ESP32-C5HR8).
+			PSRAM stays powered in light sleep. Without SPIRAM, its CS pin
+			floats and leaks about 0.4 mA.
+			Do not set on a chip without PSRAM: boot stops with
+			"Failed to init external RAM".
+
 	choice ESP_HOSTED_CP_LIGHT_SLEEP_POWER_MODE
 		prompt "CP Light Sleep Power Management"
 		default ESP_HOSTED_CP_LIGHT_SLEEP_POWER_DISABLED
@@ -14,6 +26,9 @@ menu "Example: CP Light Sleep on Host Deep Sleep"
 			• Minimum:  Auto-setup for development (console active)
 			• Maximum:  Auto-setup for production (max power saving)
 			• Manual:   Configure everything yourself
+
+			These modes set CP sleep depth only. The Wi-Fi power-save mode and
+			listen interval are host settings (APP_WIFI_PS_MODE).
 
 		config ESP_HOSTED_CP_LIGHT_SLEEP_POWER_DISABLED
 			bool "Disabled"
@@ -162,7 +177,7 @@ menu "Example: CP Light Sleep on Host Deep Sleep"
 			default 10 if IDF_TARGET_ESP32S3
 			default 10 if IDF_TARGET_ESP32C2
 			default 10 if IDF_TARGET_ESP32C3
-			default 12 if IDF_TARGET_ESP32C5
+			default 48 if IDF_TARGET_ESP32C5
 			default 10 if IDF_TARGET_ESP32C6 || IDF_TARGET_ESP32C61
 			default 10 if IDF_TARGET_ESP32H2
 			range 10 240 if IDF_TARGET_ESP32 || IDF_TARGET_ESP32S2 || IDF_TARGET_ESP32S3 || IDF_TARGET_ESP32C3 || IDF_TARGET_ESP32C6
@@ -170,6 +185,9 @@ menu "Example: CP Light Sleep on Host Deep Sleep"
 			range 12 96  if IDF_TARGET_ESP32C5
 			help
 				CPU frequency when idle. Lower = more power saving.
+
+				ESP32-C5: 48 MHz (XTAL) gives the lowest idle current on 5 GHz
+				and long DTIM intervals.
 
 				Chipset frequency ranges:
 				  ESP32/S2/S3: 10-240 MHz

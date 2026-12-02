@@ -2,3 +2,8 @@
 # Selects the board's shared GPIO map (the SDIO lines every transport reuses)
 # and the host-wake GPIO. Pick the transport separately.
 CONFIG_ESP_HOSTED_P4_C5_CORE_BOARD=y
+
+# 32 kHz crystal on C5 IO0/IO1 (this board only) as RTC clock: steadier sleep timing.
+# Without the crystal IDF falls back to the internal RC and logs a warning.
+CONFIG_RTC_CLK_SRC_EXT_CRYS=y
+CONFIG_RTC_CLK_CAL_CYCLES=3000

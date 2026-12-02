@@ -1,4 +1,8 @@
-/* SPDX-License-Identifier: Apache-2.0 */
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 /* `guide` and `demo`: printed walkthroughs. Neither touches the radio. */
 
 #include <stdio.h>
@@ -68,7 +72,7 @@ static void demo_band(const char *band, const char *ssid, const char *ch)
     row("");
     snprintf(line, sizeof(line), B "host> sta %s secret123" R, ssid);
     raw(line);
-    snprintf(line, sizeof(line), D "  app_wifi: connecting to \"%s\" (listen_interval 6)" R, ssid);
+    snprintf(line, sizeof(line), D "  app_wifi: connecting to \"%s\" (listen_interval %d)" R, ssid, CONFIG_APP_WIFI_LISTEN_INTERVAL);
     raw(line);
     snprintf(line, sizeof(line), D "  app_wifi: IP_EVENT_STA_GOT_IP 192.168.4.2  (ch %s)" R, ch);
     raw(line);
