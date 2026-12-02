@@ -42,6 +42,10 @@
 
 #include "esp_err.h"
 #include "esp_log.h"
+#include "esp_heap_caps.h"
+#if defined(CONFIG_IDF_TARGET_ESP32P4) && CONFIG_IDF_TARGET_ESP32P4
+#include <stdatomic.h>
+#endif
 
 #include "eh_host_port_err.h"
 #include "eh_host_port_dma.h"
@@ -68,12 +72,30 @@ static volatile uint8_t s_running;
 static esp_netif_t *s_netif_sta = NULL;
 #endif
 
+/* Optional core placement of the four SDIO workers (ESP32-P4 only):
+ * bus workers are sdio_read and sdio_write. */
+#ifndef CONFIG_ESP_HOSTED_HOST_SDIO_TASK_AFFINITY
+#define CONFIG_ESP_HOSTED_HOST_SDIO_TASK_AFFINITY 0
+#endif
+static uint32_t sdio_task_affinity(bool bus_worker)
+{
+#if CONFIG_ESP_HOSTED_HOST_SDIO_TASK_AFFINITY == 1
+	(void)bus_worker;
+	return EH_HOST_PORT_TASK_CORE0;
+#elif CONFIG_ESP_HOSTED_HOST_SDIO_TASK_AFFINITY == 2
+	return bus_worker ? EH_HOST_PORT_TASK_CORE0 : EH_HOST_PORT_TASK_CORE1;
+#else
+	(void)bus_worker;
+	return 0;
+#endif
+}
+
 static void *eh_sdio_thread_create(const char *name, int prio, size_t stack,
-                                   eh_host_port_task_fn_t fn, void *arg)
+                                   eh_host_port_task_fn_t fn, void *arg, bool bus_worker)
 {
     eh_host_port_task_create_cfg_t cfg = {
         .fn = fn, .arg = arg, .stack_bytes = stack,
-        .priority = prio, .name = name,
+        .priority = prio, .name = name, .flags = sdio_task_affinity(bus_worker),
     };
     eh_host_port_task_t *t = NULL;
     if (eh_host_port_task_create(&cfg, &t) != EH_HOST_PORT_OK) return NULL;
@@ -260,7 +282,11 @@ typedef struct {
 	buf_info_t buffer[EH_HOST_PORT_SDIO_RX_STAGING_SLOTS];
 	int head;               /* producer: next slot to fill */
 	int tail;               /* consumer: next slot to drain */
-	int count;              /* slots filled and awaiting drain */
+#if defined(CONFIG_IDF_TARGET_ESP32P4) && CONFIG_IDF_TARGET_ESP32P4
+	_Atomic int count;      /* release/acquire via seq_cst; shared by both workers */
+#else
+	int count;
+#endif
 } double_buf_t;
 
 static double_buf_t double_buf;
@@ -268,7 +294,8 @@ static double_buf_t double_buf;
 /* Reset ring cursors to empty (buffers themselves are freed separately). */
 static inline void sdio_rx_ring_reset(void)
 {
-	double_buf.head = double_buf.tail = double_buf.count = 0;
+	double_buf.head = double_buf.tail = 0;
+	double_buf.count = 0;
 }
 
 #if EH_HOST_PORT_SDIO_HOST_RX_MODE == EH_HOST_PORT_SDIO_HOST_STREAMING_MODE
@@ -291,6 +318,22 @@ static eh_host_port_sem_t *sem_double_buf_free;
  * per-attempt comfortably above the host's wait granularity so it blocks. */
 #define SDIO_RX_SLOT_WAIT_MS       20
 #define SDIO_RX_SLOT_WAIT_RETRIES  2   /* 2 x 20ms = 40ms give-up ceiling (stall only) */
+/* Reads taken back to back, without waiting for the slave's interrupt,
+ * while its length register says more is already waiting. */
+#if defined(CONFIG_ESP_HOSTED_HOST_SDIO_RX_CHAIN) && \
+	EH_HOST_PORT_SDIO_HOST_RX_MODE == EH_HOST_PORT_SDIO_HOST_STREAMING_MODE
+#define SDIO_RX_CHAIN CONFIG_ESP_HOSTED_HOST_SDIO_RX_CHAIN
+#else
+#define SDIO_RX_CHAIN 0
+#endif
+/* NEW_PACKET is cleared only once the length register reads
+ * zero, so the clear is no longer between the slave's announcement and the
+ * read a SW_AGGR co-processor is blocked on. Needs the chained reads above. */
+#if defined(CONFIG_ESP_HOSTED_HOST_SDIO_RX_LAZY_CLEAR) && SDIO_RX_CHAIN > 0
+#define SDIO_RX_LAZY_CLEAR 1
+#else
+#define SDIO_RX_LAZY_CLEAR 0
+#endif
 
 static uint32_t sdio_rx_slot_drops;   /* overrun drops; should stay 0 */
 #endif
@@ -740,6 +783,10 @@ static int sdio_tx_credit_ready(uint32_t buf_needed)
  * credit wait + wedge detection. Runtime-selected; the per-packet body of
  * sdio_write_task below stays byte-identical when not negotiated. */
 #define SDIO_AGGR_TX_LATENCY_BYPASS 256
+#if defined(CONFIG_ESP_HOSTED_HOST_SDIO_TX_ACK_BATCH) && CONFIG_ESP_HOSTED_HOST_SDIO_TX_ACK_BATCH
+#include "eh_sdio_tx_ack.h"
+#define SDIO_TX_ACK_BATCH_MAX 4
+#endif
 #define SDIO_AGGR_CREDIT_WAIT_BULK_MS 12
 #define SDIO_AGGR_CREDIT_WAIT_CTRL_MS 200
 #define SDIO_AGGR_NO_CREDIT_WEDGE     8
@@ -813,6 +860,9 @@ static void sdio_tx_aggregate_iter(void)
 	uint32_t aggr_len = 0;
 	uint16_t nframes = 0;
 	bool has_ctrl = false, flush_after_pkt = false;
+#if defined(CONFIG_ESP_HOSTED_HOST_SDIO_TX_ACK_BATCH) && CONFIG_ESP_HOSTED_HOST_SDIO_TX_ACK_BATCH
+	bool ack_batch = false;
+#endif
 	int pkt_prio = -1;
 
 	if (!sdio_tx_aggr_buf) {
@@ -845,6 +895,19 @@ static void sdio_tx_aggregate_iter(void)
 		need = ((uint32_t)bh.payload_len + sizeof(struct esp_payload_header) + 3u) & ~3u;
 		flush_after_pkt = (pkt_prio == PRIO_Q_OTHERS) &&
 			(bh.payload_len <= SDIO_AGGR_TX_LATENCY_BYPASS);
+#if defined(CONFIG_ESP_HOSTED_HOST_SDIO_TX_ACK_BATCH) && CONFIG_ESP_HOSTED_HOST_SDIO_TX_ACK_BATCH
+		/* Only already queued pure ACKs. No wait, no change to control lanes,
+		 * and never mix a new ACK batch with another kind of aggregate. */
+		bool ack = flush_after_pkt && !bh.flags &&
+			(bh.if_type == ESP_STA_IF || bh.if_type == ESP_AP_IF) &&
+			eh_sdio_tx_is_ipv4_ack(bh.payload, bh.payload_len);
+		if (ack_batch && (!ack || nframes >= SDIO_TX_ACK_BATCH_MAX))
+			break;
+		if (ack && aggr_len && !ack_batch)
+			break;
+		if (ack)
+			flush_after_pkt = false;
+#endif
 		if (flush_after_pkt && aggr_len)
 			break;
 		if (aggr_len + need > cap)
@@ -859,6 +922,10 @@ static void sdio_tx_aggregate_iter(void)
 			continue;
 		}
 
+#if defined(CONFIG_ESP_HOSTED_HOST_SDIO_TX_ACK_BATCH) && CONFIG_ESP_HOSTED_HOST_SDIO_TX_ACK_BATCH
+		if (ack)
+			ack_batch = true;
+#endif
 		ctrl = (bh.if_type == ESP_SERIAL_IF || bh.if_type == ESP_HCI_IF);
 		if (ctrl)
 			has_ctrl = true;
@@ -869,6 +936,10 @@ static void sdio_tx_aggregate_iter(void)
 		bh = (interface_buffer_handle_t){0};
 		if (flush_after_pkt)
 			break;
+#if defined(CONFIG_ESP_HOSTED_HOST_SDIO_TX_ACK_BATCH) && CONFIG_ESP_HOSTED_HOST_SDIO_TX_ACK_BATCH
+		if (ack_batch && nframes >= SDIO_TX_ACK_BATCH_MAX)
+			break;
+#endif
 	}
 #if EH_HOST_PORT_SDIO_AGGR_TRACE
 	if (nframes > 1)
@@ -1162,19 +1233,21 @@ static void sdio_write_task(void *pvParameters)
 	}
 }
 
-static int is_valid_sdio_rx_packet(uint8_t *rxbuff_a, uint16_t *len_a, uint16_t *offset_a)
+static int is_valid_sdio_rx_packet(uint8_t *rxbuff_a, uint32_t available, uint16_t *len_a, uint16_t *offset_a)
 {
 	struct esp_payload_header * h = (struct esp_payload_header *)rxbuff_a;
 	uint16_t len = 0, offset = 0;
 	uint16_t rx_checksum = 0, checksum = 0;
 	uint8_t is_wakeup_pkt = 0;
 
-	UPDATE_HEADER_RX_PKT_NO(h);
-	if (!h || !len_a || !offset_a)
+	if (!h || available < sizeof(*h) || !len_a || !offset_a)
 		return 0;
+	UPDATE_HEADER_RX_PKT_NO(h);
 
 	len = le16toh(h->len);
 	offset = le16toh(h->offset);
+	if (offset > available || len > available - offset)
+		return 0;
 	is_wakeup_pkt = h->flags & FLAG_WAKEUP_PKT;
 
 	if (is_wakeup_pkt && len<1500) {
@@ -1219,22 +1292,21 @@ static int is_valid_sdio_rx_packet(uint8_t *rxbuff_a, uint16_t *len_a, uint16_t 
 	return 1;
 }
 
-static esp_err_t sdio_push_pkt_to_queue(uint8_t * rxbuff, uint16_t len, uint16_t offset)
+/* Queue owns the allocation until the consumer takes it, or teardown frees it. */
+static esp_err_t sdio_push_rx_to_queue(const struct esp_payload_header *h,
+        uint8_t *payload, uint16_t len, void *owner, void (*release)(void *))
 {
 	uint8_t pkt_prio = PRIO_Q_OTHERS;
-	struct esp_payload_header *h= NULL;
 	interface_buffer_handle_t buf_handle;
-
-	h = (struct esp_payload_header *)rxbuff;
 
 	memset(&buf_handle, 0, sizeof(interface_buffer_handle_t));
 
-	buf_handle.priv_buffer_handle = rxbuff;
-	buf_handle.free_buf_handle    = sdio_buffer_free;
+	buf_handle.priv_buffer_handle = owner;
+	buf_handle.free_buf_handle    = release;
 	buf_handle.payload_len        = len;
 	buf_handle.if_type            = h->if_type;
 	buf_handle.if_num             = h->if_num;
-	buf_handle.payload            = rxbuff + offset;
+	buf_handle.payload            = payload;
 	buf_handle.seq_num            = le16toh(h->seq_num);
 	buf_handle.flags              = h->flags;
 	buf_handle.pkt_type           = h->priv_pkt_type;
@@ -1246,15 +1318,47 @@ static esp_err_t sdio_push_pkt_to_queue(uint8_t * rxbuff, uint16_t len, uint16_t
 
 	if( (!from_slave_queue[pkt_prio]) || (!sem_from_slave_queue)) {
 		ESP_LOGI(TAG, "uninitialised from_slave_queue or sem_from_slave_queue");
-		sdio_buffer_free(rxbuff);
+		release(owner);
 		return ESP_FAIL;
 	}
 
-	eh_host_port_queue_send(from_slave_queue[pkt_prio], &buf_handle, EH_HOST_PORT_WAIT_FOREVER);
+	if (eh_host_port_queue_send(from_slave_queue[pkt_prio], &buf_handle, EH_HOST_PORT_WAIT_FOREVER)) {
+		release(owner);
+		return ESP_FAIL;
+	}
 	eh_host_port_sem_post(sem_from_slave_queue);
 	return ESP_OK;
-
 }
+
+static esp_err_t sdio_push_pkt_to_queue(uint8_t *rxbuff, uint16_t len, uint16_t offset)
+{
+	return sdio_push_rx_to_queue((struct esp_payload_header *)rxbuff,
+			rxbuff + offset, len, rxbuff, sdio_buffer_free);
+}
+
+#if defined(CONFIG_ESP_HOSTED_HOST_SDIO_RX_SINGLE_COPY) && CONFIG_ESP_HOSTED_HOST_SDIO_RX_SINGLE_COPY
+/* A plain heap allocation, not a staging slot or a mempool block: the Wi-Fi
+ * side may keep it and frees it with free(). */
+static void sdio_rx_payload_free(void *p) { free(p); }
+
+static bool sdio_rx_direct_enqueue(uint8_t *frame, uint16_t len, uint16_t offset)
+{
+	struct esp_payload_header *h = (struct esp_payload_header *)frame;
+	if (h->if_type != ESP_STA_IF && h->if_type != ESP_AP_IF)
+		return false;
+	uint8_t *p = NULL;
+#if defined(CONFIG_SPIRAM) && CONFIG_SPIRAM
+	p = heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#endif
+	if (!p)
+		p = malloc(len);
+	if (!p)
+		return false; /* the usual path tries its own allocation */
+	memcpy(p, frame + offset, len);
+	/* On refusal the queue has freed p, and the usual path may retry. */
+	return sdio_push_rx_to_queue(h, p, len, p, sdio_rx_payload_free) == ESP_OK;
+}
+#endif
 
 #if EH_HOST_PORT_SDIO_HOST_RX_MODE != EH_HOST_PORT_SDIO_HOST_STREAMING_MODE
 /* SDIO packet mode. */
@@ -1279,7 +1383,7 @@ static esp_err_t sdio_packet_push_data_to_queue(uint8_t * buf, uint32_t buf_len)
 	uint16_t len = 0;
 	uint16_t offset = 0;
 
-	if (!is_valid_sdio_rx_packet(buf, &len, &offset)) {
+	if (!is_valid_sdio_rx_packet(buf, buf_len, &len, &offset)) {
 		ESP_LOGW(TAG, "Dropping packet");
 		sdio_buffer_free(buf);
 		return ESP_FAIL;
@@ -1309,7 +1413,7 @@ static esp_err_t sdio_push_aggr_to_queue(uint8_t *buf, uint32_t buf_len)
 		if (le16toh(dh->len) == 0)
 			goto out_ok;                        /* terminator or block pad */
 
-		if (!is_valid_sdio_rx_packet(buf, &len, &offset)) {
+		if (!is_valid_sdio_rx_packet(buf, buf_len, &len, &offset)) {
 			sdio_rx_stream_drops++;
 			ESP_LOGE(TAG, "aggr rx: invalid sub-frame (drop#%lu, remaining=%lu of "
 			         "aggr_len=%lu, subframes_ok=%u)",
@@ -1325,6 +1429,12 @@ static esp_err_t sdio_push_aggr_to_queue(uint8_t *buf, uint32_t buf_len)
 			return ESP_FAIL;
 		}
 
+#if defined(CONFIG_ESP_HOSTED_HOST_SDIO_RX_SINGLE_COPY) && CONFIG_ESP_HOSTED_HOST_SDIO_RX_SINGLE_COPY
+		if (sdio_rx_direct_enqueue(buf, len, offset)) {
+			subframes++;
+		} else
+#endif
+		{
 		uint8_t *pkt_rxbuff = sdio_buffer_alloc(MEMSET_REQUIRED);
 		if (!pkt_rxbuff) {
 			if (!mempool_oom_logged) {
@@ -1342,6 +1452,7 @@ static esp_err_t sdio_push_aggr_to_queue(uint8_t *buf, uint32_t buf_len)
 				ESP_LOGI(TAG, "aggr rx: failed to queue sub-frame");
 			subframes++;
 		}
+		}
 		uint32_t aligned = (packet_size + 3u) & ~3u;
 		if (aligned >= buf_len)
 			goto out_ok;
@@ -1355,6 +1466,24 @@ out_ok:
 			         subframes, (unsigned long)aggr_len);
 #endif
 	return ESP_OK;
+}
+
+/* Optional SRAM placement of the streaming staging slots only. Keep the original allocator and matching free path as fallback.
+ * Do not consume the whole internal DMA heap for RX staging. The free-space
+ * check is advisory: other allocations may race it. */
+static uint8_t *sdio_rx_staging_alloc(uint32_t len)
+{
+#if defined(CONFIG_ESP_HOSTED_HOST_SDIO_RX_STAGING_PREFER_SRAM) && CONFIG_ESP_HOSTED_HOST_SDIO_RX_STAGING_PREFER_SRAM
+	const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA | MALLOC_CAP_8BIT;
+	const size_t reserve = 96u * 1024u;
+	size_t free_bytes = heap_caps_get_free_size(caps);
+	if (free_bytes >= reserve && len <= free_bytes - reserve) {
+		uint8_t *p = heap_caps_aligned_alloc(HOSTED_MEM_ALIGNMENT, len, caps);
+		if (p)
+			return p;
+	}
+#endif
+	return (uint8_t *)eh_host_port_dma_alloc_aligned(len, HOSTED_MEM_ALIGNMENT);
 }
 
 static uint8_t * sdio_rx_get_buffer(uint32_t len)
@@ -1380,7 +1509,7 @@ static uint8_t * sdio_rx_get_buffer(uint32_t len)
 			*buf = NULL;
 			double_buf.buffer[index].buf_size = 0;
 		}
-		*buf = (uint8_t *)eh_host_port_dma_alloc_aligned(len, HOSTED_MEM_ALIGNMENT);
+		*buf = sdio_rx_staging_alloc(len);
 		if (!*buf) {
 			ESP_LOGW(TAG, "dma_alloc(%lu) failed; dropping read",
 			         (unsigned long)len);
@@ -1409,7 +1538,9 @@ static esp_err_t sdio_streaming_push_data_to_queue(uint8_t * buf, uint32_t buf_l
 	}
 
 	do {
-		if (!is_valid_sdio_rx_packet(buf, &len, &offset)) {
+		if (buf_len < sizeof(struct esp_payload_header))
+			return ESP_FAIL;
+		if (!is_valid_sdio_rx_packet(buf, buf_len, &len, &offset)) {
 			/* Drop rest of stream — undecodable after this error. */
 			struct esp_payload_header *dh = (struct esp_payload_header *)buf;
 
@@ -1430,10 +1561,19 @@ static esp_err_t sdio_streaming_push_data_to_queue(uint8_t * buf, uint32_t buf_l
 				ESP_LOG_BUFFER_HEX_LEVEL(TAG, buf, (buf_len < 32) ? buf_len : 32, ESP_LOG_ERROR);
 			} else {
 				ESP_LOGE(TAG, "stream-rx drop#%lu remaining=%lu",
-				         (unsigned long)sdio_rx_stream_drops);
+				         (unsigned long)sdio_rx_stream_drops,
+				         (unsigned long)buf_len);
 			}
 			return ESP_FAIL;
 		}
+#if defined(CONFIG_ESP_HOSTED_HOST_SDIO_RX_SINGLE_COPY) && CONFIG_ESP_HOSTED_HOST_SDIO_RX_SINGLE_COPY
+		packet_size = (uint32_t)len + offset;   /* within buf_len, checked above */
+		if (sdio_rx_direct_enqueue(buf, len, offset)) {
+			buf_len -= packet_size;
+			buf += packet_size;
+			continue;
+		}
+#endif
 		pkt_rxbuff = sdio_buffer_alloc(MEMSET_REQUIRED);
 		if (!pkt_rxbuff) {
 			if (!mempool_oom_logged) {
@@ -1575,6 +1715,10 @@ static void sdio_read_task(void *pvParameters)
 	uint32_t len_to_read;
 	uint8_t *pos;
 	uint32_t interrupts;
+#if SDIO_RX_CHAIN > 0
+	/* Reads taken since the last interrupt; 0 means wait for the next one. */
+	uint32_t chain = 0;
+#endif
 
 #if DO_COMBINED_REG_READ
 	uint32_t *intr_index = NULL;
@@ -1616,10 +1760,22 @@ static void sdio_read_task(void *pvParameters)
 	sdio_generate_slave_intr(ESP_OPEN_DATA_PATH);
 
 	while (s_running) {
-
+#if SDIO_RX_CHAIN > 0
+		/* After a read, the slave has often queued more while the bus was
+		 * busy. Ask its length register at once rather than sleeping until
+		 * the interrupt for data that is already there. Any early `continue`
+		 * below ends the chain, because `chain` is cleared here. */
+		const uint32_t chained = chain;
+		chain = 0;
+		if (chained) {
+			res = ESP_OK;
+		} else
+#endif
+		{
 		ESP_LOGD(TAG, "--- Wait for SDIO intr ---");
 		res = eh_host_port_sdio_wait_slave_intr(sdio_handle, EH_HOST_PORT_WAIT_FOREVER);
 		ESP_LOGD(TAG, "--- SDIO intr received ---");
+		}
 
 		if (!s_running) {
 			break;
@@ -1650,7 +1806,20 @@ static void sdio_read_task(void *pvParameters)
 				continue;
 			}
 #endif
+#if SDIO_RX_LAZY_CLEAR
+		/* NEW_PACKET stays set while data keeps coming; it is cleared below
+		 * when the length reads zero. Rare bits (throttle) go at once, so
+		 * they are acted on once each. */
+		if (interrupts & ~EH_SET_BIT(SDIO_INT_NEW_PACKET))
+			sdio_clear_intr(interrupts & ~EH_SET_BIT(SDIO_INT_NEW_PACKET));
+#else
+#if SDIO_RX_CHAIN > 0
+		/* A chained look clears nothing until data is found: if it finds
+		 * none, bits left set wake the ordinary path at once. */
+		if (!chained)
+#endif
 		sdio_clear_intr(interrupts);
+#endif
 
 		ESP_LOGV(TAG, "Intr: %08"PRIX32, interrupts);
 
@@ -1660,7 +1829,11 @@ static void sdio_read_task(void *pvParameters)
 		if (EH_SET_BIT(SDIO_INT_STOP_THROTTLE) & interrupts)
 			eh_host_wifi_tx_set_throttle(false);
 
-		if (!(EH_SET_BIT(SDIO_INT_NEW_PACKET) & interrupts)) {
+		if (!(EH_SET_BIT(SDIO_INT_NEW_PACKET) & interrupts)
+#if SDIO_RX_CHAIN > 0
+		    && !chained
+#endif
+		    ) {
 
 			SDIO_DRV_UNLOCK();
 			continue;
@@ -1682,6 +1855,29 @@ static void sdio_read_task(void *pvParameters)
 			sdio_link_failed("PKT_LEN bus fault");
 			continue;
 		}
+#if SDIO_RX_LAZY_CLEAR
+		if (!ret && !len_from_slave) {
+			/* The slave is empty. If NEW_PACKET is still set, clear it now and
+			 * look once more: a packet queued between the length read and the
+			 * clear raised no new interrupt, but its length is there. The
+			 * task only sleeps after a look that follows the last clear. */
+			if (interrupts & EH_SET_BIT(SDIO_INT_NEW_PACKET)) {
+				sdio_clear_intr(EH_SET_BIT(SDIO_INT_NEW_PACKET));
+				chain = 1;
+			}
+			SDIO_DRV_UNLOCK();
+			continue;
+		}
+#elif SDIO_RX_CHAIN > 0
+		if (chained && !ret && !len_from_slave) {
+			/* Nothing more waiting: the chain ends, and the next loop sleeps
+			 * until the interrupt. Not a fault, so not a warning. */
+			SDIO_DRV_UNLOCK();
+			continue;
+		}
+		if (chained && !ret && interrupts)
+			sdio_clear_intr(interrupts);
+#endif
 		if (ret || !len_from_slave) {
 			ESP_LOGW(TAG, "invalid ret or len_from_slave: %d %ld", ret, len_from_slave);
 
@@ -1801,6 +1997,15 @@ static void sdio_read_task(void *pvParameters)
 			double_buf.count++;
 			if (s_running && sem_double_buf_xfer_data)
 				eh_host_port_sem_post(sem_double_buf_xfer_data);
+#if SDIO_RX_CHAIN > 0
+			/* Look again before sleeping, up to the bound. Yield first: the
+			 * bus lock is free and the writer (TCP ACKs, audio) runs at this
+			 * same priority, so it gets the bus between two chained reads. */
+			if (chained < SDIO_RX_CHAIN) {
+				chain = chained + 1;
+				eh_host_port_task_delay_ms(0);
+			}
+#endif
 		} else {
 			sdio_rx_free_buffer(rxbuff);
 #if EH_HOST_PORT_SDIO_HOST_RX_MODE != EH_HOST_PORT_SDIO_HOST_STREAMING_MODE
@@ -1849,16 +2054,33 @@ static void sdio_process_rx_task(void *pvParameters)
 		buf_handle = &buf_handle_l;
 
 		ESP_LOGV(TAG, "bus_rx: iftype:%d", (int)buf_handle->if_type);
-		ESP_HEXLOGV("bus_rx", buf_handle->priv_buffer_handle,
-				buf_handle->payload_len+EH_ESP_PAYLOAD_HEADER_OFFSET, 32);
+		ESP_HEXLOGV("bus_rx", buf_handle->payload, buf_handle->payload_len, 32);
 
 		if (buf_handle->if_type == ESP_SERIAL_IF) {
 			serial_rx_handler(buf_handle);
 		} else if((buf_handle->if_type == ESP_STA_IF) ||
 				(buf_handle->if_type == ESP_AP_IF)) {
 				if (chan_arr[buf_handle->if_type] && chan_arr[buf_handle->if_type]->rx) {
-					/* TODO: abstract heap_caps_malloc */
-					uint8_t * copy_payload = (uint8_t *)malloc(buf_handle->payload_len);
+					/* The network stack may keep this copy after the frame is
+					 * released, so prefer PSRAM: queued Wi-Fi RX payloads must not
+					 * exhaust internal RAM. CPU-only, not an SDIO DMA buffer. */
+					uint8_t *copy_payload = NULL;
+#if defined(CONFIG_ESP_HOSTED_HOST_SDIO_RX_SINGLE_COPY) && CONFIG_ESP_HOSTED_HOST_SDIO_RX_SINGLE_COPY
+					if (buf_handle->free_buf_handle == sdio_rx_payload_free) {
+						/* Already a heap copy: hand it over as it is, ownership
+						 * first, because the callback may free it at once. */
+						copy_payload = buf_handle->payload;
+						buf_handle->priv_buffer_handle = NULL;
+						buf_handle->free_buf_handle = NULL;
+					} else
+#endif
+					{
+#if defined(CONFIG_SPIRAM) && CONFIG_SPIRAM
+					copy_payload = heap_caps_malloc(buf_handle->payload_len,
+							MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#endif
+					if (!copy_payload)
+						copy_payload = malloc(buf_handle->payload_len);
 					assert(buf_handle->payload_len);
 					assert(buf_handle->payload);
 					if (!copy_payload) {
@@ -1870,6 +2092,7 @@ static void sdio_process_rx_task(void *pvParameters)
 					}
 					memcpy(copy_payload, buf_handle->payload, buf_handle->payload_len);
 					EH_HOST_PORT_FREE_PTR_WITH_FUNC(buf_handle->free_buf_handle, buf_handle->priv_buffer_handle);
+					}
 
 #if ESP_PKT_STATS
 				if (buf_handle->if_type == ESP_STA_IF)
@@ -1939,7 +2162,7 @@ static int sdio_grow_rx_slot(buf_info_t *slot, uint32_t new_size)
 		return 0;
 	}
 
-	uint8_t *buf = (uint8_t *)eh_host_port_dma_alloc_aligned(new_size, HOSTED_MEM_ALIGNMENT);
+	uint8_t *buf = sdio_rx_staging_alloc(new_size);
 	if (!buf) {
 		ESP_LOGE(TAG, "SDIO RX staging alloc failed (%lu bytes)",
 		         (unsigned long)new_size);
@@ -2087,7 +2310,8 @@ static void *bus_init_internal(void)
 
 	check_if_max_freq_used();
 
-	memset(&double_buf, 0, sizeof(double_buf_t));
+	/* Not the whole struct: count may be atomic. */
+	memset(&double_buf.buffer, 0, sizeof(double_buf.buffer));
 	sdio_rx_ring_reset();
 #if EH_HOST_PORT_SDIO_HOST_RX_MODE == EH_HOST_PORT_SDIO_HOST_STREAMING_MODE
 	sdio_rx_staging_target_size = 0;
@@ -2095,7 +2319,9 @@ static void *bus_init_internal(void)
 	sdio_rx_staging_prealloc_done = false;
 #endif
 
-	sem_double_buf_xfer_data = eh_host_port_sem_create();
+	/* Counting: with more than two staging slots, several published slots
+	 * may be waiting, and a binary semaphore would fold their wake-ups. */
+	sem_double_buf_xfer_data = eh_host_port_sem_create_counting(EH_HOST_PORT_SDIO_RX_STAGING_SLOTS);
 	assert(sem_double_buf_xfer_data);
 	eh_host_port_sem_try_wait(sem_double_buf_xfer_data);
 
@@ -2104,13 +2330,13 @@ static void *bus_init_internal(void)
 	assert(sem_double_buf_free);
 	eh_host_port_sem_try_wait(sem_double_buf_free);
 
-	sdio_rx_buf_thread = eh_sdio_thread_create("sdio_rx_buf", RX_BUF_TASK_PRIO, RX_BUF_TASK_STACK_SIZE, sdio_data_to_rx_buf_task, NULL);
+	sdio_rx_buf_thread = eh_sdio_thread_create("sdio_rx_buf", RX_BUF_TASK_PRIO, RX_BUF_TASK_STACK_SIZE, sdio_data_to_rx_buf_task, NULL, false);
 
-	sdio_read_thread = eh_sdio_thread_create("sdio_read", RX_TASK_PRIO, RX_TASK_STACK_SIZE, sdio_read_task, NULL);
+	sdio_read_thread = eh_sdio_thread_create("sdio_read", RX_TASK_PRIO, RX_TASK_STACK_SIZE, sdio_read_task, NULL, true);
 
-	sdio_process_rx_thread = eh_sdio_thread_create("sdio_process_rx", PROCESS_RX_TASK_PRIO, PROCESS_RX_TASK_STACK_SIZE, sdio_process_rx_task, NULL);
+	sdio_process_rx_thread = eh_sdio_thread_create("sdio_process_rx", PROCESS_RX_TASK_PRIO, PROCESS_RX_TASK_STACK_SIZE, sdio_process_rx_task, NULL, false);
 
-	sdio_write_thread = eh_sdio_thread_create("sdio_write", TX_TASK_PRIO, TX_TASK_STACK_SIZE, sdio_write_task, NULL);
+	sdio_write_thread = eh_sdio_thread_create("sdio_write", TX_TASK_PRIO, TX_TASK_STACK_SIZE, sdio_write_task, NULL, true);
 
 	ESP_LOGD(TAG, "sdio bus init done");
 	return sdio_handle;
