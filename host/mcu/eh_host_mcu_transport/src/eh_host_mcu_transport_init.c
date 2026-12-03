@@ -184,6 +184,11 @@ void eh_host_mcu_transport_dispatch_frame(const interface_buffer_handle_t *h)
     }
 
     if (h->if_type == ESP_SERIAL_IF) {
+        /* Whole message in one frame: the consumer copies what it keeps. */
+        if (!(h->flags & MORE_FRAGMENT) && !s_serial_rx.len) {
+            eh_host_mcu_transport_priv_dispatch_rx(h->payload, h->payload_len);
+            return;
+        }
         size_t new_len = s_serial_rx.len + h->payload_len;
         uint8_t *new_buf = (uint8_t *)realloc(s_serial_rx.data, new_len);
         if (!new_buf) {

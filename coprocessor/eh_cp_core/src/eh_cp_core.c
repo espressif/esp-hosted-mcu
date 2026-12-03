@@ -575,6 +575,12 @@ static void process_rx_pkt(interface_buffer_handle_t *buf_handle)
 			goto done;
 		}
 
+		/* Whole message in one frame: the consumer copies what it keeps. */
+		if (!(buf_handle->flags & MORE_FRAGMENT) && !s_serial_rx.len) {
+			host_rx(ESP_SERIAL_IF, payload, payload_len);
+			goto done;
+		}
+
 		uint8_t *new_buf = realloc(s_serial_rx.data, (size_t)(s_serial_rx.len + payload_len));
 		if (!new_buf) {
 			ESP_LOGE(TAG, "serial_rx_pkt: realloc failed (need %d bytes)",
