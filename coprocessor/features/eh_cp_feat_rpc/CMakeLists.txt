@@ -2,9 +2,16 @@
 add_library(eh_cp_feat_rpc STATIC
     "src/eh_cp_feat_rpc.c"
     "src/eh_cp_feat_rpc_registries.c"
-    "src/eh_cp_feat_rpc_ll.c"
     "src/eh_cp_feat_rpc_serial.c"
 )
+
+if(CONFIG_ESP_HOSTED_CP_RPC_LL_PROTOCOMM)
+    target_sources(eh_cp_feat_rpc PRIVATE
+        "src/eh_cp_feat_rpc_ll.c"
+        "src/eh_cp_feat_rpc_ll_compat.c")
+else()
+    target_sources(eh_cp_feat_rpc PRIVATE "src/eh_cp_feat_rpc_core.c")
+endif()
 
 target_include_directories(eh_cp_feat_rpc
     PUBLIC

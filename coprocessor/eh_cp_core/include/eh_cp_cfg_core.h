@@ -426,6 +426,13 @@
 #  define EH_CP_TASK_STACK_SIZE      4096
 #endif
 
+/* RPC queue depth: must absorb the Wi-Fi re-init event burst (6+ events). */
+#if defined(CONFIG_IDF_TARGET_ESP32C2)
+#  define EH_CP_RPC_Q_MAX            6
+#else
+#  define EH_CP_RPC_Q_MAX            20
+#endif
+
 #ifdef CONFIG_ESP_HOSTED_TASK_PRIORITY_LOW
 #  define EH_CP_TASK_PRIO_LOW        CONFIG_ESP_HOSTED_TASK_PRIORITY_LOW
 #else

@@ -7,10 +7,14 @@
 #ifndef EH_CP_FEAT_RPC_LL_H
 #define EH_CP_FEAT_RPC_LL_H
 
-/* Private low-level protocomm/pserial interface — eh_cp_feat_rpc internal only. */
+/* Private low-level RPC interface — eh_cp_feat_rpc internal only.
+ * Implemented by eh_cp_feat_rpc_core.c (default) or, with
+ * ESP_HOSTED_CP_RPC_LL_PROTOCOMM, eh_cp_feat_rpc_ll.c + _ll_compat.c.
+ * The eh_cp_protocomm_* names predate the core path; no protocomm is used there. */
 
 #include "esp_err.h"
 #include "protocomm.h"
+#include <stdbool.h>
 #include <sys/types.h>
 
 #ifdef __cplusplus
@@ -47,7 +51,12 @@ esp_err_t eh_cp_feat_rpc_serial_write(uint8_t *data, ssize_t len);
 ssize_t   eh_cp_feat_rpc_serial_read(uint8_t *data, ssize_t len);
 esp_err_t eh_cp_feat_rpc_serial_rx(void *buf, uint16_t len, void *eb);
 
+/* Protocomm path only. */
 protocomm_t *eh_cp_protocomm_get_instance(void);
+
+bool eh_cp_rpc_ll_is_ready(void);
+/* Sends an encoded event on the event endpoint. Takes buf: freed on every path. */
+esp_err_t eh_cp_rpc_ll_send_evt_owned(uint8_t *buf, int len);
 
 esp_err_t eh_cp_rpc_dispatch_req(uint32_t msg_id,
                                          const void *req_buf, uint16_t req_len,

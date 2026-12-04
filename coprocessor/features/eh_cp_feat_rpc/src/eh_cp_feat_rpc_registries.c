@@ -335,9 +335,8 @@ esp_err_t eh_cp_rpc_send_event(uint32_t event_id,
             ESP_LOGD(TAG, "send_event: forwarding %u bytes to protocomm ep=%s"
                      " event_id=0x%04"PRIx32,
                      out_len, eh_cp_feat_rpc_get_evt_ep(), event_id);
-            r = eh_cp_feat_rpc_send_evt(eh_cp_feat_rpc_get_evt_ep(),
-                                               (int)event_id,
-                                               out, (int)out_len);
+            r = eh_cp_rpc_ll_send_evt_owned(out, (int)out_len);
+            out = NULL;
             ESP_LOGD(TAG, "send_event: protocomm returned r=%d for 0x%04"PRIx32,
                      r, event_id);
         } else {

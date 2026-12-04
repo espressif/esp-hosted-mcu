@@ -66,7 +66,7 @@ esp_err_t eh_cp_rpc_registries_init(void);
 void eh_cp_rpc_registry_lock(void);
 void eh_cp_rpc_registry_unlock(void);
 
-/* True once protocomm + pserial_task are up; serial RX path uses as drop guard. */
+/* True once the RPC low-level path (core or protocomm) is up; serial RX path uses as drop guard. */
 bool eh_cp_feat_rpc_is_ready(void);
 
 /* Update active RPC endpoint names (called after ESP_PRIV_RPC_EP_ACK). */
