@@ -1,5 +1,6 @@
 # Unreleased
 
+- host/sdio: link up 220 ms sooner (ESP32-P4 + ESP32-C5: 304 to 84 ms). Card init retries every 10 ms for up to 2 s, with no wait after success; the RX tasks check rx-ready every 10 ms, not 100 ms
 - host: `esp_hosted_get_coprocessor_app_desc()` asks the co-processor for its app descriptor again, as in 2.x. Before, 3.x returned only the ESP-Hosted version in `version` and left the other fields empty. If the co-processor answers with an error, the call returns that error, for example `ESP_ERR_NOT_SUPPORTED` when the co-processor has no handler
 - cp: the app descriptor always includes the ELF SHA-256, so the host can identify the co-processor image. `CONFIG_ESP_HOSTED_ALLOW_FULL_APP_DESC` (from 2.x) is back and adds the other fields
 
