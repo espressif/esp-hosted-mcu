@@ -66,17 +66,6 @@ extern esp_event_handler_instance_t instance_ip;
 //extern volatile uint8_t mcu_station_got_ip;
 
 
-#if EH_CP_FEAT_WIFI_EXT_ENT_READY
-/* WiFi Enterprise cert globals — owned by eh_cp_feat_wifi_ext_ent */
-extern unsigned char *g_ca_cert;
-extern int g_ca_cert_len;
-extern unsigned char *g_client_cert;
-extern int g_client_cert_len;
-extern unsigned char *g_private_key;
-extern int g_private_key_len;
-extern unsigned char *g_private_key_password;
-extern int g_private_key_passwd_len;
-#endif /* EH_CP_FEAT_WIFI_EXT_ENT_READY */
 
 
 /* Constants */

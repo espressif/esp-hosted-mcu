@@ -38,25 +38,11 @@ static const char* TAG = "ehcp_wifi_rpc";
 
 #if EH_CP_FEAT_WIFI_EXT_ENT_READY
 #include "esp_eap_client.h"
-
-/* Forward declarations for EAP cert functions */
-static void free_g_ca_cert(void);
-static void free_all_g_eap_cert_and_key(void);
+#include "eh_cp_feat_wifi_ext_ent.h"
 #endif
 /* Slave always decodes reserved field — host may or may not have it enabled. */
 #define EH_CP_DECODE_WIFI_RESERVED_FIELD 1
 
-#if EH_CP_FEAT_WIFI_EXT_ENT_READY
-#define CLEAR_CERT(ptr, len) \
-    do { \
-        if (ptr) { \
-            memset(ptr, 0, len); \
-            free(ptr); \
-            ptr = NULL; \
-        } \
-        len = 0; \
-    } while (0)
-#endif
 
 /* Function returns mac address of station/softap */
 esp_err_t req_wifi_get_mac(Rpc *req,
@@ -369,8 +355,8 @@ esp_err_t req_wifi_deinit(Rpc *req, Rpc *resp, void *priv_data)
 			rpc__resp__wifi_deinit__init);
 
 #if EH_CP_FEAT_WIFI_EXT_ENT_READY
-	free_g_ca_cert();
-	free_all_g_eap_cert_and_key();
+	eh_cp_feat_wifi_ext_ent_clear_ca_cert();
+	eh_cp_feat_wifi_ext_ent_clear_cert_and_key();
 #endif
 	RPC_RET_FAIL_IF(esp_wifi_deinit());
 
@@ -1642,19 +1628,6 @@ esp_err_t req_wifi_get_band_mode(Rpc *req, Rpc *resp, void *priv_data)
 
 /* WiFi RPC handlers will be copied here */
 
-#if EH_CP_FEAT_WIFI_EXT_ENT_READY
-static void free_all_g_eap_cert_and_key(void)
-{
-	CLEAR_CERT(g_client_cert, g_client_cert_len);
-	CLEAR_CERT(g_private_key, g_private_key_len);
-	CLEAR_CERT(g_private_key_password, g_private_key_passwd_len);
-}
-
-static void free_g_ca_cert(void)
-{
-	CLEAR_CERT(g_ca_cert, g_ca_cert_len);
-}
-#endif
 
 /* Function set wifi maximum TX power */
 esp_err_t req_wifi_set_max_tx_power(Rpc *req,
@@ -1801,8 +1774,8 @@ esp_err_t req_wifi_sta_enterprise_disable(Rpc *req,
 			RpcReqWifiStaEnterpriseDisable, req_wifi_sta_enterprise_disable,
 			rpc__resp__wifi_sta_enterprise_disable__init);
 
-	free_g_ca_cert();
-	free_all_g_eap_cert_and_key();
+	eh_cp_feat_wifi_ext_ent_clear_ca_cert();
+	eh_cp_feat_wifi_ext_ent_clear_cert_and_key();
 	RPC_RET_FAIL_IF(esp_wifi_sta_enterprise_disable());
 
 	return ESP_OK;
@@ -1922,17 +1895,12 @@ esp_err_t req_eap_set_ca_cert(Rpc *req, Rpc *resp, void *priv_data)
 	RPC_RET_FAIL_IF(!req_payload->ca_cert.data || req_payload->ca_cert_len <= 0);
 	/* The host-supplied *_len must not exceed the bytes actually decoded. */
 	RPC_RET_FAIL_IF((size_t)req_payload->ca_cert_len > req_payload->ca_cert.len);
-	free_g_ca_cert();
-	g_ca_cert_len = req_payload->ca_cert_len;
-	if (g_ca_cert_len) {
-		g_ca_cert = (unsigned char *)malloc(g_ca_cert_len);
-		if (g_ca_cert == NULL) {
-			return ESP_ERR_NO_MEM;
-		}
-		memcpy(g_ca_cert, req_payload->ca_cert.data, g_ca_cert_len);
+	int sup_ret = 0;
+	if (eh_cp_feat_wifi_ext_ent_set_ca_cert(req_payload->ca_cert.data,
+			req_payload->ca_cert_len, &sup_ret) != ESP_OK) {
+		return ESP_ERR_NO_MEM;
 	}
-
-	RPC_RET_FAIL_IF(esp_eap_client_set_ca_cert(g_ca_cert, g_ca_cert_len));
+	RPC_RET_FAIL_IF(sup_ret);
 
 	return ESP_OK;
 }
@@ -1943,8 +1911,7 @@ esp_err_t req_eap_clear_ca_cert(Rpc *req, Rpc *resp, void *priv_data)
 				RpcReqEapClearCaCert, req_eap_clear_ca_cert,
 				rpc__resp__eap_clear_ca_cert__init);
 
-	free_g_ca_cert();
-	esp_eap_client_clear_ca_cert();
+	eh_cp_feat_wifi_ext_ent_clear_ca_cert();
 
 	return ESP_OK;
 }
@@ -1967,39 +1934,15 @@ esp_err_t req_eap_set_certificate_and_key(Rpc *req, Rpc *resp, void *priv_data)
 	RPC_RET_FAIL_IF((size_t)req_payload->private_key_len > req_payload->private_key.len);
 	RPC_RET_FAIL_IF((size_t)req_payload->private_key_passwd_len > req_payload->private_key_password.len);
 
-	free_all_g_eap_cert_and_key();
-	g_client_cert_len = req_payload->client_cert_len;
-	if (g_client_cert_len) {
-		g_client_cert = (unsigned char *)malloc(g_client_cert_len);
-		if (g_client_cert == NULL) {
-			return ESP_ERR_NO_MEM;
-		}
-		memcpy(g_client_cert, req_payload->client_cert.data, g_client_cert_len);
+	int sup_ret = 0;
+	if (eh_cp_feat_wifi_ext_ent_set_cert_and_key(
+			req_payload->client_cert.data, req_payload->client_cert_len,
+			req_payload->private_key.data, req_payload->private_key_len,
+			req_payload->private_key_password.data, req_payload->private_key_passwd_len,
+			&sup_ret) != ESP_OK) {
+		return ESP_ERR_NO_MEM;
 	}
-
-	g_private_key_len = req_payload->private_key_len;
-	if (g_private_key_len) {
-		g_private_key = (unsigned char *)malloc(g_private_key_len);
-		if (g_private_key == NULL) {
-			free_all_g_eap_cert_and_key();
-			return ESP_ERR_NO_MEM;
-		}
-		memcpy(g_private_key, req_payload->private_key.data, g_private_key_len);
-	}
-
-	g_private_key_passwd_len = req_payload->private_key_passwd_len;
-	if (g_private_key_passwd_len) {
-		g_private_key_password = (unsigned char *)malloc(g_private_key_passwd_len);
-		if (g_private_key_password == NULL) {
-			free_all_g_eap_cert_and_key();
-			return ESP_ERR_NO_MEM;
-		}
-		memcpy(g_private_key_password, req_payload->private_key_password.data, g_private_key_passwd_len);
-	}
-
-	RPC_RET_FAIL_IF(esp_eap_client_set_certificate_and_key(g_client_cert, g_client_cert_len,
-													g_private_key, g_private_key_len,
-													g_private_key_password, g_private_key_passwd_len));
+	RPC_RET_FAIL_IF(sup_ret);
 
 	return ESP_OK;
 }
@@ -2010,8 +1953,7 @@ esp_err_t req_eap_clear_certificate_and_key(Rpc *req, Rpc *resp, void *priv_data
 				RpcReqEapClearCertificateAndKey, req_eap_clear_certificate_and_key,
 				rpc__resp__eap_clear_certificate_and_key__init);
 
-	free_all_g_eap_cert_and_key();
-	esp_eap_client_clear_certificate_and_key();
+	eh_cp_feat_wifi_ext_ent_clear_cert_and_key();
 
 	return ESP_OK;
 }
