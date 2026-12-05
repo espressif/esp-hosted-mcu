@@ -6,6 +6,14 @@
 
 #include "esp_log.h"
 #include "nvs_flash.h"
+#include "sdkconfig.h"
+#if !CONFIG_SPIRAM && (CONFIG_IDF_TARGET_ESP32C5 || CONFIG_IDF_TARGET_ESP32C61 || CONFIG_IDF_TARGET_ESP32S3)
+#include "esp_efuse.h"
+#include "esp_efuse_table.h"
+#define PSRAM_EFUSE_CHECK 1
+#else
+#define PSRAM_EFUSE_CHECK 0
+#endif
 
 /* ESP-Hosted coprocessor support */
 #include "eh_cp.h"
@@ -18,6 +26,19 @@
 
 static const char *TAG = "nwspl_h_deep_sl_cp_light_sl";
 
+#if PSRAM_EFUSE_CHECK
+/* In light sleep, the CS pin of unused in-package PSRAM floats and leaks current */
+static void check_psram_config(void)
+{
+	uint8_t psram_cap = 0;
+	esp_efuse_read_field_blob(ESP_EFUSE_PSRAM_CAP, &psram_cap,
+							  esp_efuse_get_field_size(ESP_EFUSE_PSRAM_CAP));
+	if (psram_cap) {
+		ESP_LOGW(TAG, "Chip has PSRAM. Set EH_EXAMPLE_CP_HAS_PSRAM, else light sleep current is higher");
+	}
+}
+#endif
+
 void app_main(void)
 {
 	/* Boot sequence: CP Boot → Wake Host → NVS / Transport Init → Host Communication
@@ -25,6 +46,10 @@ void app_main(void)
     eh_cp_feat_host_ps_cp__boot_wake_host_early();
 
     ESP_LOGI(TAG, "ESP-Hosted network_split host-deep-sleep - CP-light-sleep starting...");
+
+#if PSRAM_EFUSE_CHECK
+    check_psram_config();
+#endif
 
     /* Initialize NVS */
     esp_err_t ret = nvs_flash_init();

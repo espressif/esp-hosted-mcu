@@ -1,5 +1,6 @@
 # Unreleased
 
+- host/sdio: link up 220 ms sooner (ESP32-P4 + ESP32-C5: 304 to 84 ms). Card init retries every 10 ms for up to 2 s, with no wait after success; the RX tasks check rx-ready every 10 ms, not 100 ms
 - host/sdio (ESP32-P4): six optional RX/TX settings under **SDIO Configuration**, all off by default: worker core placement, internal RAM for the staging slots, one copy of Wi-Fi RX payloads, TCP ACK batching in SW_AGGR, chained RX reads and a late NEW_PACKET clear. See [SDIO Design](design/sdio.md#esp32-p4-host-rx-options)
 
 - host/sdio: an RX frame whose header gives an offset or length past the bytes actually read is dropped. Before, the header was read before the NULL check, and the copy could read past the staging slot

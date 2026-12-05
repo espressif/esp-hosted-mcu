@@ -42,6 +42,7 @@
 
 #include "esp_err.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_heap_caps.h"
 #if defined(CONFIG_IDF_TARGET_ESP32P4) && CONFIG_IDF_TARGET_ESP32P4
 #include <stdatomic.h>
@@ -115,6 +116,8 @@ static void eh_sdio_thread_join(void *handle)
 
 #define is_transport_rx_ready()     eh_host_mcu_transport_state_is_rx_ready()
 #define is_transport_tx_ready()     eh_host_mcu_transport_state_is_tx_ready()
+/* One tick at 100 Hz; shorter rounds to 0 ticks and spins. */
+#define RX_READY_POLL_MS            10
 static inline void set_transport_state(int s) {
     eh_host_mcu_transport_state_set((eh_host_mcu_transport_state_t)s);
 }
@@ -1727,11 +1730,8 @@ static void sdio_read_task(void *pvParameters)
 	assert(sdio_handle);
 
 	/* Wait for transport rx-ready before issuing OPEN_DATA_PATH. */
-	while (s_running) {
-		eh_host_port_task_delay_ms(100);
-		if (is_transport_rx_ready()) {
-			break;
-		}
+	while (s_running && !is_transport_rx_ready()) {
+		eh_host_port_task_delay_ms(RX_READY_POLL_MS);
 	}
 	if (!s_running) {
 		return;
@@ -2030,11 +2030,8 @@ static void sdio_process_rx_task(void *pvParameters)
 	(void)pvParameters;
 	struct esp_priv_event *event = NULL;
 
-	while (s_running) {
-		eh_host_port_task_delay_ms((100));
-		if (is_transport_rx_ready()) {
-			break;
-		}
+	while (s_running && !is_transport_rx_ready()) {
+		eh_host_port_task_delay_ms(RX_READY_POLL_MS);
 	}
 	ESP_LOGI(TAG, "Starting SDIO process rx task");
 
@@ -2342,25 +2339,24 @@ static void *bus_init_internal(void)
 	return sdio_handle;
 }
 
-#define CARD_INIT_DELAY_MS 100
+/* One tick at 100 Hz, so a fast failure does not spin. */
+#define CARD_INIT_RETRY_GAP_MS 10
 
 static esp_err_t transport_card_init(void *bus_handle, uint32_t timeout_ms)
 {
-	int num_loops = timeout_ms / CARD_INIT_DELAY_MS;
-	int i = 0;
-	int res = ESP_FAIL;
+	const int64_t deadline_us = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
+	bool first = true;
+	int res;
 
 	/* Always attempt at least one init, even if timeout_ms == 0. */
-	do {
-		res = eh_host_port_sdio_card_init(bus_handle, (i == 0) ? true : false);
-		eh_host_port_task_delay_ms(100);
-		if (res == ESP_OK) {
-			break;
+	for (;;) {
+		res = eh_host_port_sdio_card_init(bus_handle, first);
+		if (res == ESP_OK || esp_timer_get_time() >= deadline_us) {
+			return res;
 		}
-		i++;
-	} while (i < num_loops);
-
-	return res;
+		first = false;
+		eh_host_port_task_delay_ms(CARD_INIT_RETRY_GAP_MS);
+	}
 }
 
 static esp_err_t transport_gpio_reset(void *bus_handle, eh_gpio_pin_t reset_pin)
@@ -2369,7 +2365,8 @@ static esp_err_t transport_gpio_reset(void *bus_handle, eh_gpio_pin_t reset_pin)
 	return (rc == EH_HOST_PORT_OK || rc == EH_HOST_PORT_ERR_NOT_CONFIGURED) ? ESP_OK : ESP_FAIL;
 }
 
-#define CARD_INIT_TIMEOUT_MS 1500
+/* Wall time; on expiry the co-processor is reset. */
+#define CARD_INIT_TIMEOUT_MS 2000
 
 static int ensure_slave_bus_ready(void *bus_handle)
 {
