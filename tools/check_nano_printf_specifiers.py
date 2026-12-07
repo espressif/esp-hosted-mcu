@@ -25,7 +25,7 @@ REPO = Path(__file__).resolve().parent.parent
 ROOTS = ("coprocessor", "common", "host", "examples")
 # Skipped: build output, third-party components, and the Linux roles — those
 # build against glibc or the kernel, never newlib-nano.
-SKIP = ("build", "managed_components", "linux", "linux_802_3_host")
+SKIP = ("build", "managed_components", "linux", "linux_802_3_host", "nanopb")
 
 # %<flags><width>.<prec><modifier><conv>, plus the PRI*64 macro spellings.
 FORBIDDEN = re.compile(
