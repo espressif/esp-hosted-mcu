@@ -29,9 +29,12 @@
 #endif
 #include "eh_cp_feat_rpc_ext_v2.h"
 #include "eh_cp_event.h"
+#if !EH_CP_RPC_CODEC_NANOPB
 #include "eh_cp_feat_rpc_ext_v2_pbuf.h"
 #include "eh_cp_feat_rpc_ext_v2_pbc_msg.h"
+#endif
 #include "eh_cp_feat_rpc_ext_v2_bitmasks.h"
+#include "eh_cp_feat_rpc_ext_v2_evt_data.h"
 //#include "eh_cp_ext_err_code_rpc.h"
 #include "eh_log.h"
 #include "eh_check.h"
@@ -58,7 +61,6 @@ typedef struct {
 
 /* MCU component internal state variables - System/OTA related */
 extern TimerHandle_t handle_heartbeat_task;
-extern uint32_t hb_num;
 
 
 extern esp_event_handler_instance_t instance_any_id;
@@ -102,6 +104,8 @@ extern esp_event_handler_instance_t instance_ip;
 
 /* Use standard network split structure from extension system */
 
+#if !EH_CP_RPC_CODEC_NANOPB
+/* protobuf-c handler helpers and prototypes */
 /* RPC helper macros from eh_cp_mcu/slave/main/slave_control.h */
 #define RPC_TEMPLATE(RspTyPe, RspStRuCt, ReqType, ReqStruct, InIt_FuN)          \
   RspTyPe *resp_payload = NULL;                                                 \
@@ -299,16 +303,12 @@ esp_err_t req_iface_mac_addr_set_get(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_iface_mac_addr_len_get(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_feature_control(Rpc *req, Rpc *resp, void *priv_data);
 #if EH_CP_FEAT_BT_READY
-esp_err_t req_feature_control_bt(RpcReqFeatureControl *req_payload,
-                                 RpcRespFeatureControl *resp_payload);
 #endif
 #if EH_CP_FEAT_BT_TX_POWER_READY
 esp_err_t req_bt_set_tx_power(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_bt_get_tx_power(Rpc *req, Rpc *resp, void *priv_data);
 #endif
 #if EH_CP_FEAT_OPENTHREAD_READY
-esp_err_t req_feature_control_openthread(RpcReqFeatureControl *req_payload,
-                                         RpcRespFeatureControl *resp_payload);
 #endif
 esp_err_t req_app_get_desc(Rpc *req, Rpc *resp, void *priv_data);
 #if EH_CP_FEAT_PEER_DATA_READY
@@ -456,8 +456,6 @@ esp_err_t req_phy_ble_tx(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_phy_ble_rx(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_phy_bt_tx_tone(Rpc *req, Rpc *resp, void *priv_data);
 #endif
-esp_err_t req_feature_control_rf_cert(RpcReqFeatureControl *req_payload,
-                                      RpcRespFeatureControl *resp_payload);
 #endif
 
 /* Conditional WiFi RPC Request Handlers */
@@ -502,13 +500,6 @@ esp_err_t req_wifi_sta_itwt_send_probe_req(Rpc *req, Rpc *resp, void *priv_data)
 esp_err_t req_wifi_sta_itwt_set_target_wake_time_offset(Rpc *req, Rpc *resp, void *priv_data);
 #endif
 
-#if EH_CP_FEAT_WIFI_READY
-esp_err_t eh_cp_feat_rpc_ext_v2_register_wifi_evt_handlers(void);
-esp_err_t eh_cp_feat_rpc_ext_v2_unregister_wifi_evt_handlers(void);
-#endif
-
-esp_err_t eh_cp_feat_rpc_ext_v2_register_system_evt_handlers(void);
-esp_err_t eh_cp_feat_rpc_ext_v2_unregister_system_evt_handlers(void);
 
 
 esp_err_t rpc_evt_Event_DhcpDnsStatus(Rpc *ntfy, const uint8_t *data, ssize_t len);
@@ -549,6 +540,16 @@ esp_err_t rpc_evt_wifi_dpp_fail(Rpc *ntfy,
 		const uint8_t *data, ssize_t len);
 
 #endif // EH_CP_FEAT_WIFI_EXT_DPP_READY
+
+#endif /* !EH_CP_RPC_CODEC_NANOPB */
+
+#if EH_CP_FEAT_WIFI_READY
+esp_err_t eh_cp_feat_rpc_ext_v2_register_wifi_evt_handlers(void);
+esp_err_t eh_cp_feat_rpc_ext_v2_unregister_wifi_evt_handlers(void);
+#endif
+
+esp_err_t eh_cp_feat_rpc_ext_v2_register_system_evt_handlers(void);
+esp_err_t eh_cp_feat_rpc_ext_v2_unregister_system_evt_handlers(void);
 
 /* Handlers for cross-extension events on the core bus.
  * Called from rpc_mcu init/deinit — NOT from the extension that posts them. */

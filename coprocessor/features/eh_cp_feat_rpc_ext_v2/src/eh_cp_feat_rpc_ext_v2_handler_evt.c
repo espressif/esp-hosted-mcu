@@ -14,6 +14,8 @@
 #include "eh_transport.h"
 #include "eh_cp_feat_rpc_ext_v2.h"
 #include "eh_cp_feat_rpc_ext_v2_priv.h"
+#include "eh_cp_feat_rpc_ext_v2_wifi_cfg.h"
+#include "eh_cp_feat_rpc_ext_v2_evt_data.h"
 #include "eh_cp.h"
 #if EH_CP_FEAT_RPC_EXT_V2_READY
 #if EH_CP_FEAT_NW_SPLIT_READY
@@ -113,93 +115,13 @@ esp_err_t copy_wifi_sta_cfg_to_rpc_struct(void *payload, rpc_payload_type_t type
 	p_c_sta->pmf_cfg->capable = p_a_sta->pmf_cfg.capable;
 	p_c_sta->pmf_cfg->required = p_a_sta->pmf_cfg.required;
 
-	if (p_a_sta->rm_enabled)
-		EH_CP_SET_BIT(WIFI_STA_CONFIG_1_rm_enabled, p_c_sta->bitmask);
-
-	if (p_a_sta->btm_enabled)
-		EH_CP_SET_BIT(WIFI_STA_CONFIG_1_btm_enabled, p_c_sta->bitmask);
-
-	if (p_a_sta->mbo_enabled)
-		EH_CP_SET_BIT(WIFI_STA_CONFIG_1_mbo_enabled, p_c_sta->bitmask);
-
-	if (p_a_sta->ft_enabled)
-		EH_CP_SET_BIT(WIFI_STA_CONFIG_1_ft_enabled, p_c_sta->bitmask);
-
-	if (p_a_sta->owe_enabled)
-		EH_CP_SET_BIT(WIFI_STA_CONFIG_1_owe_enabled, p_c_sta->bitmask);
-
-	if (p_a_sta->transition_disable)
-		EH_CP_SET_BIT(WIFI_STA_CONFIG_1_transition_disable, p_c_sta->bitmask);
-#if EH_CP_WIFI_GOT_WPA3_COMPATIBLE_MODE
-	if (p_a_sta->disable_wpa3_compatible_mode)
-		EH_CP_SET_BIT(WIFI_STA_CONFIG_1_disable_wpa3_compat, p_c_sta->bitmask);
-#endif
-
-#if EH_CP_DECODE_WIFI_RESERVED_FIELD
-#if EH_CP_WIFI_NEW_RESERVED_FIELDS
-	WIFI_STA_CONFIG_1_SET_RESERVED_VAL(p_a_sta->reserved1, p_c_sta->bitmask);
-#else
-	WIFI_STA_CONFIG_1_SET_RESERVED_VAL(p_a_sta->reserved, p_c_sta->bitmask);
-#endif
-#endif
+	p_c_sta->bitmask = eh_cp_wifi_sta_cfg_bitmask(p_a_sta);
 
 	p_c_sta->sae_pwe_h2e = p_a_sta->sae_pwe_h2e;
 	p_c_sta->sae_pk_mode = p_a_sta->sae_pk_mode;
 	p_c_sta->failure_retry_cnt = p_a_sta->failure_retry_cnt;
 
-	/* HE field handling */
-	if (p_a_sta->he_dcm_set)
-		EH_CP_SET_BIT(WIFI_STA_CONFIG_2_he_dcm_set_BIT, p_c_sta->he_bitmask);
-
-	/* WIFI_STA_CONFIG_2_he_dcm_max_constellation_tx is two bits wide */
-	if (p_a_sta->he_dcm_max_constellation_tx & 0x03) {
-		p_c_sta->he_bitmask |= (p_a_sta->he_dcm_max_constellation_tx & 0x03u) << WIFI_STA_CONFIG_2_he_dcm_max_constellation_tx_BITS;
-	}
-	/* WIFI_STA_CONFIG_2_he_dcm_max_constellation_rx is two bits wide */
-	if (p_a_sta->he_dcm_max_constellation_rx & 0x03) {
-		p_c_sta->he_bitmask |= (p_a_sta->he_dcm_max_constellation_rx & 0x03u) << WIFI_STA_CONFIG_2_he_dcm_max_constellation_rx_BITS;
-	}
-
-	if (p_a_sta->he_mcs9_enabled)
-		EH_CP_SET_BIT(WIFI_STA_CONFIG_2_he_mcs9_enabled_BIT, p_c_sta->he_bitmask);
-
-	if (p_a_sta->he_su_beamformee_disabled)
-		EH_CP_SET_BIT(WIFI_STA_CONFIG_2_he_su_beamformee_disabled_BIT, p_c_sta->he_bitmask);
-
-	if (p_a_sta->he_trig_su_bmforming_feedback_disabled)
-		EH_CP_SET_BIT(WIFI_STA_CONFIG_2_he_trig_su_bmforming_feedback_disabled_BIT, p_c_sta->he_bitmask);
-
-	if (p_a_sta->he_trig_mu_bmforming_partial_feedback_disabled)
-		EH_CP_SET_BIT(WIFI_STA_CONFIG_2_he_trig_mu_bmforming_partial_feedback_disabled_BIT, p_c_sta->he_bitmask);
-
-	if (p_a_sta->he_trig_cqi_feedback_disabled)
-		EH_CP_SET_BIT(WIFI_STA_CONFIG_2_he_trig_cqi_feedback_disabled_BIT, p_c_sta->he_bitmask);
-
-#if EH_CP_WIFI_GOT_STA_VHT_CFG
-	if (p_a_sta->vht_su_beamformee_disabled)
-		EH_CP_SET_BIT(WIFI_STA_CONFIG_2_vht_su_beamformee_disabled, p_c_sta->he_bitmask);
-
-	if (p_a_sta->vht_mu_beamformee_disabled)
-		EH_CP_SET_BIT(WIFI_STA_CONFIG_2_vht_mu_beamformee_disabled, p_c_sta->he_bitmask);
-
-	if (p_a_sta->vht_mcs8_enabled)
-		EH_CP_SET_BIT(WIFI_STA_CONFIG_2_vht_mcs8_enabled, p_c_sta->he_bitmask);
-#endif
-#if EH_CP_WIFI_GOT_STA_MAX_BW_NEG
-	if (p_a_sta->max_bandwidth_negotiation_enabled_2g)
-		EH_CP_SET_BIT(WIFI_STA_CONFIG_2_max_bandwidth_negotiation_enabled_2g_BIT, p_c_sta->he_bitmask);
-
-	if (p_a_sta->max_bandwidth_negotiation_enabled_5g)
-		EH_CP_SET_BIT(WIFI_STA_CONFIG_2_max_bandwidth_negotiation_enabled_5g_BIT, p_c_sta->he_bitmask);
-#endif
-
-#if EH_CP_DECODE_WIFI_RESERVED_FIELD
-#if EH_CP_WIFI_NEW_RESERVED_FIELDS
-	WIFI_STA_CONFIG_2_SET_RESERVED_VAL(p_a_sta->reserved2, p_c_sta->he_bitmask);
-#else
-	WIFI_STA_CONFIG_2_SET_RESERVED_VAL(p_a_sta->he_reserved, p_c_sta->he_bitmask);
-#endif
-#endif
+	p_c_sta->he_bitmask = eh_cp_wifi_sta_cfg_he_bitmask(p_a_sta);
 
 err:
 	return ESP_OK;
@@ -340,26 +262,7 @@ esp_err_t rpc_evt_itwt_setup(Rpc *ntfy,
 
     p_c->config->setup_cmd = p_a->config.setup_cmd;
 
-    if (p_a->config.trigger)
-        EH_CP_SET_BIT(WIFI_ITWT_CONFIG_1_trigger_BIT, p_c->config->bitmask_1);
-
-    if (p_a->config.flow_type)
-        EH_CP_SET_BIT(WIFI_ITWT_CONFIG_1_flow_type_BIT, p_c->config->bitmask_1);
-
-    /* WIFI_ITWT_CONFIG_1_flow_id_BIT is three bits wide */
-    if (p_a->config.flow_id & 0x07)
-        p_c->config->bitmask_1 |= (p_a->config.flow_id & 0x07u) << WIFI_ITWT_CONFIG_1_flow_id_BIT;
-
-    /* WIFI_ITWT_CONFIG_1_wake_invl_expn_BIT is five bits wide */
-    if (p_a->config.wake_invl_expn & 0x1F)
-        p_c->config->bitmask_1 |= (p_a->config.wake_invl_expn & 0x1Fu) << WIFI_ITWT_CONFIG_1_wake_invl_expn_BIT;
-
-    if (p_a->config.wake_duration_unit)
-        EH_CP_SET_BIT(WIFI_ITWT_CONFIG_1_wake_duration_unit_BIT, p_c->config->bitmask_1);
-
-#if EH_CP_DECODE_WIFI_RESERVED_FIELD
-    WIFI_ITWT_CONFIG_1_SET_RESERVED_VAL(p_a->config.reserved, p_c->config->bitmask_1)
-#endif
+    p_c->config->bitmask_1 = eh_cp_wifi_itwt_cfg_bitmask_1(&p_a->config);
 
     p_c->config->min_wake_dura = p_a->config.min_wake_dura;
     p_c->config->wake_invl_mant = p_a->config.wake_invl_mant;
@@ -606,20 +509,6 @@ esp_err_t rpc_evt_custom_rpc(Rpc *ntfy, const uint8_t *data, size_t len)
 }
 
 #if EH_CP_FEAT_DEBUG_MEM_MONITOR_READY
-
-typedef struct {
-    uint32_t internal_mem_dma;
-    uint32_t internal_mem_8bit;
-    uint32_t external_mem_dma;
-    uint32_t external_mem_8bit;
-} mem_monitor_evt_params_t;
-
-typedef struct {
-    uint32_t total_free_heap_size;
-    uint32_t min_free_heap_size;
-    mem_monitor_evt_params_t free_size;
-    mem_monitor_evt_params_t largest_free_block;
-} mem_monitor_evt_data_t;
 
 esp_err_t rpc_evt_mem_monitor(Rpc *ntfy, const uint8_t *inbuf, size_t inlen)
 {

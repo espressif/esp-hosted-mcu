@@ -7,54 +7,50 @@ endif()
 set(srcs
     src/eh_cp_feat_rpc_ext_v2.c
     src/eh_cp_feat_rpc_ext_v2_event_handler.c
+    src/common/eh_cp_feat_rpc_ext_v2_sys.c
+    src/common/eh_cp_feat_rpc_ext_v2_hw.c
+)
+if(CONFIG_ESP_HOSTED_CP_FEAT_WIFI_READY)
+    list(APPEND srcs
+        src/common/eh_cp_feat_rpc_ext_v2_wifi_scan.c
+        src/common/eh_cp_feat_rpc_ext_v2_wifi_cfg.c
+        src/common/eh_cp_feat_rpc_ext_v2_wifi_init.c)
+endif()
+
+list(APPEND srcs
     src/eh_cp_feat_rpc_ext_v2_hooks.c
     src/eh_cp_feat_rpc_ext_v2_pbc_msg.c
     src/eh_cp_feat_rpc_ext_v2_dispatcher_evt.c
     src/eh_cp_feat_rpc_ext_v2_handler_evt.c
     src/eh_cp_feat_rpc_ext_v2_dispatcher_req.c
-    src/eh_cp_feat_rpc_ext_v2_handler_req_context.c
-)
-
+    src/eh_cp_feat_rpc_ext_v2_handler_req_context.c)
 if(CONFIG_ESP_HOSTED_CP_FEAT_WIFI_READY)
     list(APPEND srcs src/eh_cp_feat_rpc_ext_v2_handler_req_wifi.c)
 endif()
-
 if(CONFIG_ESP_HOSTED_CP_FEAT_BT_READY)
     list(APPEND srcs src/eh_cp_feat_rpc_ext_v2_handler_req_bt.c)
 endif()
-
 if(CONFIG_ESP_HOSTED_CP_FEAT_GPIO_EXP_READY)
     list(APPEND srcs src/eh_cp_feat_rpc_ext_v2_handler_req_gpio.c)
 endif()
-
 if(CONFIG_ESP_HOSTED_CP_FEAT_PHY_ANT_READY)
     list(APPEND srcs src/eh_cp_feat_rpc_ext_v2_handler_req_phy_ant.c)
 endif()
-
 if(CONFIG_ESP_HOSTED_CP_FEAT_DEBUG_MEM_MONITOR_READY)
     list(APPEND srcs src/eh_cp_feat_rpc_ext_v2_handler_req_mem_monitor.c)
 endif()
-
 if(CONFIG_ESP_HOSTED_CP_FEAT_CP_EXT_COEX_READY)
     list(APPEND srcs src/eh_cp_feat_rpc_ext_v2_handler_req_cp_ext_coex.c)
 endif()
-
 if(CONFIG_ESP_HOSTED_CP_FEAT_SYSTEM_READY)
     list(APPEND srcs src/eh_cp_feat_rpc_ext_v2_handler_req_system.c)
 endif()
-
 if(CONFIG_ESP_HOSTED_CP_FEAT_NW_SPLIT_READY)
     list(APPEND srcs src/eh_cp_feat_rpc_ext_v2_handler_req_nw_split.c)
 endif()
-
 if(CONFIG_ESP_HOSTED_CP_FEAT_PEER_DATA_READY)
     list(APPEND srcs src/eh_cp_feat_rpc_ext_v2_handler_req_peer_data.c)
 endif()
-
-if(CONFIG_ESP_HOSTED_CP_FEAT_OPENTHREAD_READY)
-    list(APPEND srcs src/eh_cp_feat_rpc_ext_v2_handler_req_openthread.c)
-endif()
-
 if(CONFIG_ESP_HOSTED_CP_FEAT_RF_CERT_READY)
     list(APPEND srcs src/eh_cp_feat_rpc_ext_v2_handler_req_rf_cert.c)
 endif()

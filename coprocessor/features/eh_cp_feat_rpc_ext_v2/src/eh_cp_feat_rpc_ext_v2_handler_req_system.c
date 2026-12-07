@@ -21,6 +21,7 @@
 #include "eh_cp_rpc.h"
 #include "eh_cp_feat_rpc_ext_v2.h"
 #include "eh_cp_feat_rpc_ext_v2_priv.h"
+#include "eh_cp_feat_rpc_ext_v2_sys.h"
 #if EH_CP_FEAT_SYSTEM_READY
 #include "eh_cp_feat_system.h"
 #endif
@@ -29,300 +30,52 @@
 
 static const char* TAG = "mcu_sys_rpc";
 
-#define MIN_HEARTBEAT_INTERVAL      (1)
-#define MAX_HEARTBEAT_INTERVAL      (7*24*60*60)
-
-/* Long enough for the activate response to reach the host before the reboot,
- * which is one RPC round trip.  It is also the floor under every host's
- * post-activate wait: the host must outlast this plus the coprocessor's boot,
- * or it resets the coprocessor inside the pending-verify window and
- * BOOTLOADER_APP_ROLLBACK reverts the update. */
-#define OTA_ACTIVATE_RESTART_TIMEOUT 500
-
+_Static_assert(EH_CP_FEATURE_BLUETOOTH == RPC_FEATURE__Feature_Bluetooth &&
+	EH_CP_FEATURE_OPENTHREAD_RCP == RPC_FEATURE__Feature_Openthread_Rcp &&
+	EH_CP_FEATURE_RF_CERT == RPC_FEATURE__Feature_Rf_Cert &&
+	EH_CP_FEATURE_CMD_BT_INIT == RPC_FEATURE_COMMAND__Feature_Command_BT_Init &&
+	EH_CP_FEATURE_CMD_QUERY == RPC_FEATURE_COMMAND__Feature_Command_Query &&
+	EH_CP_FEATURE_OPT_BT_DEINIT_RELEASE_MEM == RPC_FEATURE_OPTION__Feature_Option_BT_Deinit_Release_Memory &&
+	EH_CP_FEATURE_OPT_QUERY_READY == RPC_FEATURE_OPTION__Feature_Option_Query_Ready,
+	"feature enums must match rpc_v2.proto");
 
 #define IFACE_MAC_SIZE              8 // 6 for MAC-48, 8 for EIU-64, 2 for EFUSE_EXT
 
-EH_CP_BSS_STORE esp_ota_handle_t handle = 0;
-EH_CP_BSS_STORE const esp_partition_t* update_partition = NULL;
-
-typedef enum {
-	OTA_NOT_STARTED = 0,
-	OTA_IN_PROGRESS,
-	OTA_COMPLETED,
-	OTA_FAILED,
-	OTA_ACTIVATED
-} ota_status_t;
-
-static ota_status_t s_ota_status = OTA_NOT_STARTED;
-static bool s_first_ota_write = false;
-
-#if EH_CP_OTA_CHECK_IMAGE_VALIDITY
-#define OTA_IMAGE_HEADER_SIZE (sizeof(esp_image_header_t) + \
-    sizeof(esp_image_segment_header_t) + sizeof(esp_app_desc_t))
-
-static const esp_app_desc_t *eh_get_app_desc_from_ota_img(const void *data_buf)
+/* OTA state lives in the shared ops (eh_cp_feat_rpc_ext_v2_sys.h). */
+esp_err_t req_ota_begin_handler(Rpc *req, Rpc *resp, void *priv_data)
 {
-	return (const esp_app_desc_t *)((const uint8_t *)data_buf +
-			sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t));
-}
-#endif
-
-/* OTA end timer callback */
-static void ota_timer_cb( TimerHandle_t xTimer )
-{
-	xTimerDelete(xTimer, 0);
-#if EH_CP_FEAT_WIFI_READY
-	esp_unregister_shutdown_handler((shutdown_handler_t)esp_wifi_stop);
-#endif
-	esp_restart();
-}
-
-/* Function OTA begin */
-esp_err_t req_ota_begin_handler (Rpc *req,
-		Rpc *resp, void *priv_data)
-{
-	esp_err_t ret = ESP_OK;
-	RpcRespOTABegin *resp_payload = NULL;
-
-	if (!req || !resp) {
-		ESP_LOGE(TAG, "Invalid parameters");
-		return ESP_FAIL;
-	}
-
-	ESP_LOGI(TAG, "OTA update started");
-
-	resp_payload = (RpcRespOTABegin *)
-		calloc(1,sizeof(RpcRespOTABegin));
-	if (!resp_payload) {
-		ESP_LOGE(TAG,"Failed to allocate memory");
-		return ESP_ERR_NO_MEM;
-	}
-	rpc__resp__otabegin__init(resp_payload);
-	resp->payload_case = RPC__PAYLOAD_RESP_OTA_BEGIN;
-	resp->resp_ota_begin = resp_payload;
-
-	/* Identify next OTA partition */
-	update_partition = esp_ota_get_next_update_partition(NULL);
-	if (update_partition == NULL) {
-		ESP_LOGE(TAG, "Failed to get next update partition");
-		ret = -1;
-		goto err;
-	}
-
-	ESP_LOGI(TAG, "Prepare partition for OTA\n");
-	ret = esp_ota_begin(update_partition, OTA_WITH_SEQUENTIAL_WRITES, &handle);
-	if (ret) {
-		ESP_LOGE(TAG, "OTA begin failed[%d]", ret);
-		s_ota_status = OTA_FAILED;
-		goto err;
-	}
-
-	s_ota_status = OTA_IN_PROGRESS;
-	s_first_ota_write = true;
-	resp_payload->resp = SUCCESS;
-	return ESP_OK;
-err:
-	resp_payload->resp = ret;
-	return ESP_OK;
-
-}
-
-/* Function OTA write */
-esp_err_t req_ota_write_handler (Rpc *req,
-		Rpc *resp, void *priv_data)
-{
-	esp_err_t ret = ESP_OK;
-	RpcRespOTAWrite *resp_payload = NULL;
-
-	if (!req || !resp) {
-		ESP_LOGE(TAG, "Invalid parameters");
-		return ESP_FAIL;
-	}
-
-	resp_payload = (RpcRespOTAWrite *)calloc(1,sizeof(RpcRespOTAWrite));
-	if (!resp_payload) {
-		ESP_LOGE(TAG,"Failed to allocate memory");
-		return ESP_ERR_NO_MEM;
-	}
-
-	rpc__resp__otawrite__init(resp_payload);
-	resp->payload_case = RPC__PAYLOAD_RESP_OTA_WRITE;
-	resp->resp_ota_write = resp_payload;
-
-	/* Validate image header on first chunk */
-	if (s_first_ota_write) {
-		ESP_LOGI(TAG, "Flashing image");
-		s_first_ota_write = false;
-#if EH_CP_OTA_CHECK_IMAGE_VALIDITY
-		if (req->req_ota_write->ota_data.len < OTA_IMAGE_HEADER_SIZE) {
-			ESP_LOGE(TAG, "First OTA write is too small to contain app header");
-			resp_payload->resp = ESP_ERR_INVALID_SIZE;
-			return ESP_OK;
-		}
-
-		const esp_image_header_t *img_hdr = (const esp_image_header_t *)req->req_ota_write->ota_data.data;
-		const esp_app_desc_t *app_desc = eh_get_app_desc_from_ota_img(req->req_ota_write->ota_data.data);
-		esp_err_t validity_ret = esp_ota_check_image_validity(update_partition->type, img_hdr, app_desc);
-		if (validity_ret != ESP_OK) {
-			ESP_LOGE(TAG, "OTA image validity check failed: %s", esp_err_to_name(validity_ret));
-			resp_payload->resp = validity_ret;
-			return ESP_OK;
-		}
-#else
-		ESP_LOGW(TAG, "esp_ota_check_image_validity not available; skipping validation");
-#endif
-	}
-
-	ret = esp_ota_write( handle, (const void *)req->req_ota_write->ota_data.data,
-			req->req_ota_write->ota_data.len);
-	if (ret != ESP_OK) {
-		ESP_LOGE(TAG, "OTA write failed with return code 0x%x",ret);
-		resp_payload->resp = ret;
-		return ESP_OK;
-	}
-	resp_payload->resp = SUCCESS;
+	RPC_TEMPLATE_SIMPLE(RpcRespOTABegin, resp_ota_begin,
+			RpcReqOTABegin, req_ota_begin,
+			rpc__resp__otabegin__init);
+	resp_payload->resp = eh_cp_ota_begin();
 	return ESP_OK;
 }
 
-/* Function OTA end */
-esp_err_t req_ota_end_handler (Rpc *req,
-		Rpc *resp, void *priv_data)
+esp_err_t req_ota_write_handler(Rpc *req, Rpc *resp, void *priv_data)
 {
-	esp_err_t ret = ESP_OK;
-	RpcRespOTAEnd *resp_payload = NULL;
-
-	if (!req || !resp) {
-		ESP_LOGE(TAG, "Invalid parameters");
-		return ESP_FAIL;
-	}
-
-	resp_payload = (RpcRespOTAEnd *)calloc(1,sizeof(RpcRespOTAEnd));
-	if (!resp_payload) {
-		ESP_LOGE(TAG,"Failed to allocate memory");
-		return ESP_ERR_NO_MEM;
-	}
-	rpc__resp__otaend__init(resp_payload);
-	resp->payload_case = RPC__PAYLOAD_RESP_OTA_END;
-	resp->resp_ota_end = resp_payload;
-
-	ret = esp_ota_end(handle);
-	if (ret != ESP_OK) {
-		if (ret == ESP_ERR_OTA_VALIDATE_FAILED) {
-			ESP_LOGE(TAG, "Image validation failed, image is corrupted");
-		} else {
-			ESP_LOGE(TAG, "OTA update failed in end (%s)!", esp_err_to_name(ret));
-		}
-		s_ota_status = OTA_FAILED;
-		goto err;
-	}
-
-	ESP_LOGI(TAG, "**** OTA updated successful, ready for activation ****");
-	s_ota_status = OTA_COMPLETED;
-	resp_payload->resp = SUCCESS;
-	return ESP_OK;
-err:
-	resp_payload->resp = ret;
+	RPC_TEMPLATE(RpcRespOTAWrite, resp_ota_write,
+			RpcReqOTAWrite, req_ota_write,
+			rpc__resp__otawrite__init);
+	resp_payload->resp = eh_cp_ota_write(req_payload->ota_data.data, req_payload->ota_data.len);
 	return ESP_OK;
 }
 
-/* Function OTA activate */
-esp_err_t req_ota_activate_handler (Rpc *req,
-		Rpc *resp, void *priv_data)
+esp_err_t req_ota_end_handler(Rpc *req, Rpc *resp, void *priv_data)
 {
-	esp_err_t ret = ESP_OK;
-	RpcRespOTAActivate *resp_payload = NULL;
-	TimerHandle_t xTimer = NULL;
-
-	if (!req || !resp) {
-		ESP_LOGE(TAG, "Invalid parameters");
-		return ESP_FAIL;
-	}
-
-	resp_payload = (RpcRespOTAActivate *)calloc(1,sizeof(RpcRespOTAActivate));
-	if (!resp_payload) {
-		ESP_LOGE(TAG,"Failed to allocate memory");
-		return ESP_ERR_NO_MEM;
-	}
-	rpc__resp__otaactivate__init(resp_payload);
-	resp->payload_case = RPC__PAYLOAD_RESP_OTA_ACTIVATE;
-	resp->resp_ota_activate = resp_payload;
-
-	switch (s_ota_status) {
-		case OTA_COMPLETED:
-			break;
-		case OTA_IN_PROGRESS:
-			ESP_LOGW(TAG, "OTA in progress");
-			ret = ESP_FAIL;
-			goto err;
-		case OTA_NOT_STARTED:
-			ESP_LOGW(TAG, "OTA not started");
-			ret = ESP_FAIL;
-			goto err;
-		case OTA_FAILED:
-			ESP_LOGW(TAG, "OTA failed");
-			ret = ESP_FAIL;
-			goto err;
-		default:
-			ESP_LOGW(TAG, "OTA status unknown");
-			ret = ESP_FAIL;
-			goto err;
-	}
-
-	/* set OTA partition for next boot */
-	ret = esp_ota_set_boot_partition(update_partition);
-	if (ret != ESP_OK) {
-		ESP_LOGE(TAG, "esp_ota_set_boot_partition failed (%s)!", esp_err_to_name(ret));
-		goto err;
-	}
-	s_ota_status = OTA_ACTIVATED;
-	/* Create timer to reboot system and activate OTA */
-	xTimer = xTimerCreate("OTAActivateTimer", OTA_ACTIVATE_RESTART_TIMEOUT, pdFALSE, 0, ota_timer_cb);
-	if (xTimer == NULL) {
-		ESP_LOGE(TAG, "Failed to create timer to restart system");
-		ret = -1;
-		goto err;
-	}
-	ret = xTimerStart(xTimer, 0);
-	if (ret != pdPASS) {
-		ESP_LOGE(TAG, "Failed to start timer to restart system");
-		ret = -2;
-		goto err;
-	}
-	ESP_LOGW(TAG, "OTA activated; rebooting in %d ms", (int)OTA_ACTIVATE_RESTART_TIMEOUT);
-	resp_payload->resp = SUCCESS;
-	return ESP_OK;
-err:
-	resp_payload->resp = ret;
+	RPC_TEMPLATE_SIMPLE(RpcRespOTAEnd, resp_ota_end,
+			RpcReqOTAEnd, req_ota_end,
+			rpc__resp__otaend__init);
+	resp_payload->resp = eh_cp_ota_end();
 	return ESP_OK;
 }
 
-static esp_err_t configure_heartbeat(bool enable, int hb_duration)
+esp_err_t req_ota_activate_handler(Rpc *req, Rpc *resp, void *priv_data)
 {
-	esp_err_t ret = ESP_OK;
-	int duration = hb_duration ;
-
-#if !EH_CP_FEAT_SYSTEM_READY
-	(void)enable;
-	(void)duration;
-	ESP_LOGW(TAG, "System extension disabled; heartbeat not available");
-	return ESP_ERR_INVALID_STATE;
-#else
-	if (!enable) {
-		ESP_LOGI(TAG, "Stop Heartbeat");
-		eh_cp_feat_system_heartbeat_stop();
-
-	} else {
-		if ((duration < MIN_HEARTBEAT_INTERVAL) ||
-				(duration > MAX_HEARTBEAT_INTERVAL)) {
-			return ESP_ERR_INVALID_ARG;
-		}
-
-		eh_cp_feat_system_heartbeat_stop();
-		ret = eh_cp_feat_system_heartbeat_start(duration);
-	}
-
-	return ret;
-#endif
+	RPC_TEMPLATE_SIMPLE(RpcRespOTAActivate, resp_ota_activate,
+			RpcReqOTAActivate, req_ota_activate,
+			rpc__resp__otaactivate__init);
+	resp_payload->resp = eh_cp_ota_activate();
+	return ESP_OK;
 }
 
 /* Function to config heartbeat */
@@ -335,7 +88,7 @@ esp_err_t req_config_heartbeat(Rpc *req,
 			req_config_heartbeat,
 			rpc__resp__config_heartbeat__init);
 
-	RPC_RET_FAIL_IF(configure_heartbeat(req_payload->enable, req_payload->duration));
+	RPC_RET_FAIL_IF(eh_cp_heartbeat_configure(req_payload->enable, req_payload->duration));
 
 	return ESP_OK;
 }
@@ -426,32 +179,8 @@ esp_err_t req_feature_control(Rpc *req, Rpc *resp, void *priv_data)
 	resp_payload->command = req_payload->command;
 	resp_payload->option  = req_payload->option;
 
-	if (req_payload->feature == RPC_FEATURE__Feature_Bluetooth) {
-#if EH_CP_FEAT_BT_READY
-		return req_feature_control_bt(req_payload, resp_payload);
-#else
-		ESP_LOGE(TAG, "Bluetooth is not enabled");
-		resp_payload->resp = FAILURE;
-#endif
-	} else if (req_payload->feature == RPC_FEATURE__Feature_Openthread_Rcp) {
-#if EH_CP_FEAT_OPENTHREAD_READY
-		return req_feature_control_openthread(req_payload, resp_payload);
-#else
-		ESP_LOGE(TAG, "Openthread is not enabled");
-		resp_payload->resp = FAILURE;
-#endif
-	} else if (req_payload->feature == RPC_FEATURE__Feature_Rf_Cert) {
-#if EH_CP_FEAT_RF_CERT_READY
-		return req_feature_control_rf_cert(req_payload, resp_payload);
-#else
-		ESP_LOGE(TAG, "RF cert test is not enabled");
-		resp_payload->resp = FAILURE;
-#endif
-	} else {
-		// invalid feature
-		ESP_LOGE(TAG, "error: invalid Feature Control");
-		resp_payload->resp = ESP_ERR_INVALID_ARG;
-	}
+	resp_payload->resp = eh_cp_feature_control(req_payload->feature,
+			req_payload->command, req_payload->option);
 	return ESP_OK;
 }
 

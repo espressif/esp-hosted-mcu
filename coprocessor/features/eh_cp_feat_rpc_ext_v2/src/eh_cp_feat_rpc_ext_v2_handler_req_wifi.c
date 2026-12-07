@@ -17,6 +17,8 @@
 #include "eh_cp_feat_rpc_ext_v2.h"
 #include "eh_cp_feat_rpc.h"
 #include "eh_cp_feat_rpc_ext_v2_priv.h"
+#include "eh_cp_feat_rpc_ext_v2_wifi_scan.h"
+#include "eh_cp_feat_rpc_ext_v2_wifi_cfg.h"
 #include "eh_common.h"
 #include "eh_cp_linker_tags.h"
 #include "eh_cp_feat_wifi_event.h"
@@ -90,14 +92,10 @@ esp_err_t req_wifi_set_mode(Rpc *req,
 			RpcReqSetMode, req_set_wifi_mode,
 			rpc__resp__set_mode__init);
 
-#if CONFIG_EH_TRANSPORT_CP_USB_OTG_DEVICE_RNDIS
-	/* One standard RNDIS function is a single Ethernet pipe. */
-	if (req_payload->mode == WIFI_MODE_APSTA) {
-		ESP_LOGE(TAG, "RNDIS carries one interface; APSTA is not supported");
-		resp_payload->resp = ESP_ERR_INVALID_ARG;
+	resp_payload->resp = eh_cp_wifi_set_mode_check(req_payload->mode);
+	if (resp_payload->resp) {
 		return ESP_OK;
 	}
-#endif
 
 	RPC_RET_FAIL_IF(esp_wifi_set_mode(req_payload->mode));
 
@@ -153,199 +151,55 @@ esp_err_t req_wifi_get_ps(Rpc *req,
 
 
 
-// macros to format output
-#define PRINT_HEADER() ESP_LOGI(TAG, "     Wifi Init Param | Default |    Host |  Actual");
-#define PRINT_FOOTER() ESP_LOGI(TAG, " End Wifi Init Param |");
-
-// need several ESP_LOGx formats due to different sizes of variables to be printed
-// int (PRI16), int32_t (PRI32), bool (PRI16)
-#define PRINT_USE_HOST_VALUE(param_str, default, host, final)        \
-	ESP_LOGD(TAG, "%20s | %7"PRIu16" | %7"PRIi32" | %7"PRIi16, param_str, default, host, final);
-#define PRINT_USE_DEFAULT_VALUE(param_str, default, host, final)     \
-	ESP_LOGW(TAG, "%20s | %7"PRIu16" | %7"PRIi32" | %7"PRIi16, param_str, default, host, final);
-
-#define PRINT_USE_HOST_VALUE_BOOL(param_str, default, host, final)		\
-	ESP_LOGD(TAG, "%20s | %7"PRIu16" | %7"PRIi16" | %7"PRIi16, param_str, default, host, final);
-#define PRINT_USE_DEFAULT_VALUE_BOOL(param_str, default, host, final)	\
-	ESP_LOGI(TAG, "%20s | %7"PRIu16" | %7"PRIi16" | %7"PRIi16, param_str, default, host, final);
-
-#define PRINT_HEX64_USE_HOST_VALUE(param_str, default, host, final)		\
-	ESP_LOGD(TAG, "%20s | 0x%5"PRIx16" | 0x%08lx%08lx | 0x%08lx%08lx", param_str, default, \
-			EH_HI32(host), EH_LO32(host), EH_HI32(final), EH_LO32(final));
-#define PRINT_HEX64_USE_DEFAULT_VALUE(param_str, default, host, final) \
-	ESP_LOGW(TAG, "%20s | %7"PRIx16" | %08lx%08lx | %08lx%08lx", param_str, default, \
-			EH_HI32(host), EH_LO32(host), EH_HI32(final), EH_LO32(final));
-
-// macros to copy host or default value
-#define USE_HOST_VALUE(PARAM_STR, DEFAULT, PARAM) \
-  do {                                            \
-    dst_config->PARAM = src_config->PARAM;        \
-    PRINT_USE_HOST_VALUE(PARAM_STR,               \
-        DEFAULT,                                  \
-        src_config->PARAM,                        \
-        dst_config->PARAM);                       \
-  } while(0);
-
-#define USE_HOST_VALUE_BOOL(PARAM_STR, DEFAULT, PARAM) \
-  do {                                                 \
-    dst_config->PARAM = src_config->PARAM;             \
-    PRINT_USE_HOST_VALUE_BOOL(PARAM_STR,               \
-        DEFAULT,                                       \
-        src_config->PARAM,                             \
-        dst_config->PARAM);                            \
-  } while(0);
-
-#define USE_DEFAULT_VALUE(PARAM_STR, DEFAULT, PARAM) \
-  do {                                               \
-    dst_config->PARAM = DEFAULT;                     \
-    PRINT_USE_DEFAULT_VALUE(PARAM_STR,               \
-        DEFAULT,                                     \
-        src_config->PARAM,                           \
-        dst_config->PARAM);                          \
-  } while(0);
-
-#define USE_DEFAULT_VALUE_BOOL(PARAM_STR, DEFAULT, PARAM) \
-  do {                                                    \
-    dst_config->PARAM = DEFAULT;                          \
-    PRINT_USE_DEFAULT_VALUE_BOOL(PARAM_STR,               \
-        DEFAULT,                                          \
-        src_config->PARAM,                                \
-        dst_config->PARAM);                               \
-  } while(0);
-
-/* Merge host-supplied wifi_init_config with CP defaults; logs changed fields. */
-static wifi_init_config_t * get_merged_init_config(wifi_init_config_t *dst_config, WifiInitConfig *src_config)
-{
-	/* always use value from host, except for
-	 * - cache_tx_buf_num
-	 * - feature_caps
-	 */
-	PRINT_HEADER();
-	USE_HOST_VALUE("static_rx_buf", CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM, static_rx_buf_num);
-	USE_HOST_VALUE("dynamic_rx_buf", CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM, dynamic_rx_buf_num);
-	USE_HOST_VALUE("tx_buf_type", CONFIG_ESP_WIFI_TX_BUFFER_TYPE, tx_buf_type);
-	USE_HOST_VALUE("static_tx_buf", WIFI_STATIC_TX_BUFFER_NUM, static_tx_buf_num);
-	USE_HOST_VALUE("dynamic_tx_buf", WIFI_DYNAMIC_TX_BUFFER_NUM, dynamic_tx_buf_num);
-	USE_HOST_VALUE("rx_mgmt_buf_type", CONFIG_ESP_WIFI_DYNAMIC_RX_MGMT_BUF, rx_mgmt_buf_type);
-	USE_HOST_VALUE("rx_mgmt_buf", WIFI_RX_MGMT_BUF_NUM_DEF, rx_mgmt_buf_num);
-
-	if (WIFI_ENABLE_CACHE_TX_BUFFER) {
-		// use setting from host
-		USE_HOST_VALUE("cache_tx_buf", WIFI_CACHE_TX_BUFFER_NUM, cache_tx_buf_num);
-		dst_config->feature_caps = src_config->feature_caps;
-		PRINT_HEX64_USE_HOST_VALUE("feature_caps", WIFI_FEATURE_CAPS,
-				src_config->feature_caps,
-				dst_config->feature_caps);
-	} else {
-		if (WIFI_FEATURE_CAPS != src_config->feature_caps) {
-			// don't use host setting, which may have enabled CACHE_TX_BUFFER
-			USE_DEFAULT_VALUE("cache_tx_buf", WIFI_CACHE_TX_BUFFER_NUM, cache_tx_buf_num);
-			dst_config->feature_caps = WIFI_FEATURE_CAPS;
-			PRINT_HEX64_USE_DEFAULT_VALUE("feature_caps", WIFI_FEATURE_CAPS,
-					src_config->feature_caps,
-					dst_config->feature_caps);
-		} else {
-			USE_HOST_VALUE("cache_tx_buf", WIFI_CACHE_TX_BUFFER_NUM, cache_tx_buf_num);
-			dst_config->feature_caps = src_config->feature_caps;
-			PRINT_HEX64_USE_HOST_VALUE("feature_caps", WIFI_FEATURE_CAPS,
-					src_config->feature_caps,
-					dst_config->feature_caps);
-		}
-	}
-
-	USE_HOST_VALUE("csi_enable", WIFI_CSI_ENABLED, csi_enable);
-	USE_HOST_VALUE("ampdu_rx_enable", WIFI_AMPDU_RX_ENABLED, ampdu_rx_enable);
-	USE_HOST_VALUE("ampdu_tx_enable", WIFI_AMPDU_TX_ENABLED, ampdu_tx_enable);
-	USE_HOST_VALUE("amsdu_tx_enable", WIFI_AMSDU_TX_ENABLED, amsdu_tx_enable);
-	USE_HOST_VALUE("nvs_enable", WIFI_NVS_ENABLED, nvs_enable);
-	USE_HOST_VALUE("nano_enable", WIFI_NANO_FORMAT_ENABLED, nano_enable);
-	USE_HOST_VALUE("rx_ba_win", WIFI_DEFAULT_RX_BA_WIN, rx_ba_win);
-	USE_HOST_VALUE("wifi_task_core", WIFI_TASK_CORE_ID, wifi_task_core_id);
-	USE_HOST_VALUE("beacon_max_len", WIFI_SOFTAP_BEACON_MAX_LEN, beacon_max_len);
-	USE_HOST_VALUE("mgmt_sbuf_num", WIFI_MGMT_SBUF_NUM, mgmt_sbuf_num);
-	USE_HOST_VALUE_BOOL("sta_disconnected_pm", WIFI_STA_DISCONNECTED_PM_ENABLED, sta_disconnected_pm);
-	USE_HOST_VALUE("espnow_max_encrypt",CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM, espnow_max_encrypt_num);
-	USE_HOST_VALUE("tx_hetb_queue", WIFI_TX_HETB_QUEUE_NUM, tx_hetb_queue_num);
-	USE_HOST_VALUE("dump_hesigb_enable", WIFI_DUMP_HESIGB_ENABLED, dump_hesigb_enable);
-	/* Each companion macro is defined exactly when its field exists. A host
-	 * without the field leaves its bit clear, and the CP default stays. */
-#ifdef WIFI_PRIVACY_ENHANCEMENTS_ENABLED
-	if (EH_CP_GET_BIT(WIFI_INIT_CONFIG_EXT_privacy_enhancements_BIT, src_config->ext_present_bitmask))
-		USE_HOST_VALUE_BOOL("privacy_enhance", WIFI_PRIVACY_ENHANCEMENTS_ENABLED, privacy_enhancements);
-#endif
-#ifdef WIFI_RMAC_AUTO_RESET_INTERVAL
-	if (EH_CP_GET_BIT(WIFI_INIT_CONFIG_EXT_rmac_auto_reset_int_BIT, src_config->ext_present_bitmask))
-		USE_HOST_VALUE("rmac_auto_reset_int", WIFI_RMAC_AUTO_RESET_INTERVAL, rmac_auto_reset_int);
-#endif
-#ifdef WIFI_TASK_STACK_SIZE
-	if (EH_CP_GET_BIT(WIFI_INIT_CONFIG_EXT_wifi_task_stack_size_BIT, src_config->ext_present_bitmask))
-		USE_HOST_VALUE("wifi_task_stack", WIFI_TASK_STACK_SIZE, wifi_task_stack_size);
-#endif
-	PRINT_FOOTER();
-
-	dst_config->magic = src_config->magic;
-
-	return dst_config;
-}
-
-
-
 esp_err_t req_wifi_init(Rpc *req, Rpc *resp, void *priv_data)
 {
-	int ret = 0;
-
 	wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+	wifi_init_config_t host = cfg;
+	WifiInitConfig *c;
 
 	RPC_TEMPLATE(RpcRespWifiInit, resp_wifi_init,
 			RpcReqWifiInit, req_wifi_init,
 			rpc__resp__wifi_init__init);
 
 	RPC_RET_FAIL_IF(!req_payload->cfg);
+	c = req_payload->cfg;
 
-	cfg.static_rx_buf_num       = req_payload->cfg->static_rx_buf_num      ;
-	cfg.dynamic_rx_buf_num      = req_payload->cfg->dynamic_rx_buf_num     ;
-	cfg.tx_buf_type             = req_payload->cfg->tx_buf_type            ;
-	cfg.static_tx_buf_num       = req_payload->cfg->static_tx_buf_num      ;
-	cfg.dynamic_tx_buf_num      = req_payload->cfg->dynamic_tx_buf_num     ;
-
-#if CONFIG_IDF_TARGET_ESP32C2
-	/* Hardcode: No static tx buffers for c2 due to low memory issues */
-	if (!cfg.tx_buf_type) {
-		cfg.tx_buf_type         = 1;
-
-		if (!cfg.dynamic_tx_buf_num)
-			cfg.dynamic_tx_buf_num = 16;
-	}
+	host.static_rx_buf_num       = c->static_rx_buf_num;
+	host.dynamic_rx_buf_num      = c->dynamic_rx_buf_num;
+	host.tx_buf_type             = c->tx_buf_type;
+	host.static_tx_buf_num       = c->static_tx_buf_num;
+	host.dynamic_tx_buf_num      = c->dynamic_tx_buf_num;
+	host.rx_mgmt_buf_type        = c->rx_mgmt_buf_type;
+	host.rx_mgmt_buf_num         = c->rx_mgmt_buf_num;
+	host.cache_tx_buf_num        = c->cache_tx_buf_num;
+	host.csi_enable              = c->csi_enable;
+	host.ampdu_rx_enable         = c->ampdu_rx_enable;
+	host.ampdu_tx_enable         = c->ampdu_tx_enable;
+	host.amsdu_tx_enable         = c->amsdu_tx_enable;
+	host.nvs_enable              = c->nvs_enable;
+	host.nano_enable             = c->nano_enable;
+	host.rx_ba_win               = c->rx_ba_win;
+	host.wifi_task_core_id       = c->wifi_task_core_id;
+	host.beacon_max_len          = c->beacon_max_len;
+	host.mgmt_sbuf_num           = c->mgmt_sbuf_num;
+	host.feature_caps            = c->feature_caps;
+	host.sta_disconnected_pm     = c->sta_disconnected_pm;
+	host.espnow_max_encrypt_num  = c->espnow_max_encrypt_num;
+	host.tx_hetb_queue_num       = c->tx_hetb_queue_num;
+	host.dump_hesigb_enable      = c->dump_hesigb_enable;
+#ifdef WIFI_PRIVACY_ENHANCEMENTS_ENABLED
+	host.privacy_enhancements    = c->privacy_enhancements;
 #endif
-	cfg.cache_tx_buf_num        = req_payload->cfg->cache_tx_buf_num       ;
-	cfg.csi_enable              = req_payload->cfg->csi_enable             ;
-	cfg.ampdu_rx_enable         = req_payload->cfg->ampdu_rx_enable        ;
-	cfg.ampdu_tx_enable         = req_payload->cfg->ampdu_tx_enable        ;
-	cfg.amsdu_tx_enable         = req_payload->cfg->amsdu_tx_enable        ;
-	cfg.nvs_enable              = req_payload->cfg->nvs_enable             ;
-	cfg.nano_enable             = req_payload->cfg->nano_enable            ;
-	cfg.rx_ba_win               = req_payload->cfg->rx_ba_win              ;
-	cfg.wifi_task_core_id       = req_payload->cfg->wifi_task_core_id      ;
-	cfg.beacon_max_len          = req_payload->cfg->beacon_max_len         ;
-	cfg.mgmt_sbuf_num           = req_payload->cfg->mgmt_sbuf_num          ;
-	cfg.feature_caps            = req_payload->cfg->feature_caps           ;
-	cfg.sta_disconnected_pm     = req_payload->cfg->sta_disconnected_pm    ;
-	cfg.espnow_max_encrypt_num  = req_payload->cfg->espnow_max_encrypt_num ;
-	cfg.magic                   = req_payload->cfg->magic                  ;
+#ifdef WIFI_RMAC_AUTO_RESET_INTERVAL
+	host.rmac_auto_reset_int     = c->rmac_auto_reset_int;
+#endif
+#ifdef WIFI_TASK_STACK_SIZE
+	host.wifi_task_stack_size    = c->wifi_task_stack_size;
+#endif
+	host.magic                   = c->magic;
 
-	ESP_LOGV(TAG, "Wifi-config: static_rx_buf_num[%lu] dynamic_rx_buf_num[%lu] tx_buf_type[%lu]", (unsigned long)cfg.static_rx_buf_num, (unsigned long)cfg.dynamic_rx_buf_num, (unsigned long)cfg.tx_buf_type);
-	ESP_LOGV(TAG, "Wifi-config: static_tx_buf_num[%lu] dynamic_tx_buf_num[%lu] cache_tx_buf_num[%lu]", (unsigned long)cfg.static_tx_buf_num, (unsigned long)cfg.dynamic_tx_buf_num, (unsigned long)cfg.cache_tx_buf_num);
-	ESP_LOGV(TAG, "Wifi-config: csi_enable[%lu] ampdu_rx_enable[%lu] ampdu_tx_enable[%lu] amsdu_tx_enable[%lu]", (unsigned long)cfg.csi_enable, (unsigned long)cfg.ampdu_rx_enable, (unsigned long)cfg.ampdu_tx_enable, (unsigned long)cfg.amsdu_tx_enable);
-	ESP_LOGV(TAG, "Wifi-config: nvs_enable[%lu] nano_enable[%lu] rx_ba_win[%lu] wifi_task_core_id[%lu]", (unsigned long)cfg.nvs_enable, (unsigned long)cfg.nano_enable, (unsigned long)cfg.rx_ba_win, (unsigned long)cfg.wifi_task_core_id);
-	ESP_LOGV(TAG, "Wifi-config: beacon_max_len[%lu] mgmt_sbuf_num[%lu] feature_caps[%lu] sta_disconnected_pm[%lu]", (unsigned long)cfg.beacon_max_len, (unsigned long)cfg.mgmt_sbuf_num, (unsigned long)cfg.feature_caps, (unsigned long)cfg.sta_disconnected_pm);
-	ESP_LOGV(TAG, "Wifi-config: espnow_max_encrypt_num[%lu] magic[%lu]", (unsigned long)cfg.espnow_max_encrypt_num, (unsigned long)cfg.magic);
-
-	/* Use our wrapper directly instead of eh_wifi_init */
-	RPC_RET_FAIL_IF(esp_wifi_init(get_merged_init_config(&cfg, req_payload->cfg)));
-
-	//eh_register_wifi_event_handlers();
-
-	return ret;
+	RPC_RET_FAIL_IF(esp_wifi_init(eh_cp_wifi_init_cfg_merge(&cfg, &host, c->ext_present_bitmask)));
+	return ESP_OK;
 }
 
 esp_err_t req_wifi_deinit(Rpc *req, Rpc *resp, void *priv_data)
@@ -453,57 +307,13 @@ esp_err_t req_wifi_set_config(Rpc *req, Rpc *resp, void *priv_data)
 			p_a_sta->pmf_cfg.capable = p_c_sta->pmf_cfg->capable;
 			p_a_sta->pmf_cfg.required = p_c_sta->pmf_cfg->required;
 		}
-		p_a_sta->rm_enabled = EH_CP_GET_BIT(WIFI_STA_CONFIG_1_rm_enabled, p_c_sta->bitmask);
-		p_a_sta->btm_enabled = EH_CP_GET_BIT(WIFI_STA_CONFIG_1_btm_enabled, p_c_sta->bitmask);
-		p_a_sta->mbo_enabled = EH_CP_GET_BIT(WIFI_STA_CONFIG_1_mbo_enabled, p_c_sta->bitmask);
-		p_a_sta->ft_enabled = EH_CP_GET_BIT(WIFI_STA_CONFIG_1_ft_enabled, p_c_sta->bitmask);
-		p_a_sta->owe_enabled = EH_CP_GET_BIT(WIFI_STA_CONFIG_1_owe_enabled, p_c_sta->bitmask);
-		p_a_sta->transition_disable = EH_CP_GET_BIT(WIFI_STA_CONFIG_1_transition_disable, p_c_sta->bitmask);
-#if EH_CP_WIFI_GOT_WPA3_COMPATIBLE_MODE
-		p_a_sta->disable_wpa3_compatible_mode =
-			EH_CP_GET_BIT(WIFI_STA_CONFIG_1_disable_wpa3_compat, p_c_sta->bitmask);
-#endif
-#if EH_CP_DECODE_WIFI_RESERVED_FIELD
-#if EH_CP_WIFI_NEW_RESERVED_FIELDS
-		p_a_sta->reserved1 = WIFI_STA_CONFIG_1_GET_RESERVED_VAL(p_c_sta->bitmask);
-#else
-		p_a_sta->reserved = WIFI_STA_CONFIG_1_GET_RESERVED_VAL(p_c_sta->bitmask);
-#endif
-#endif
+		eh_cp_wifi_sta_cfg_apply_bitmask(p_a_sta, p_c_sta->bitmask);
 
 		p_a_sta->sae_pwe_h2e = p_c_sta->sae_pwe_h2e;
 		p_a_sta->sae_pk_mode = p_c_sta->sae_pk_mode;
 		EH_ASSIGN_NARROW(p_a_sta->failure_retry_cnt, p_c_sta->failure_retry_cnt);
 
-		p_a_sta->he_dcm_set = EH_CP_GET_BIT(WIFI_STA_CONFIG_2_he_dcm_set_BIT, p_c_sta->he_bitmask);
-		/* WIFI_STA_CONFIG_2_he_dcm_max_constellation_tx is two bits wide */
-		p_a_sta->he_dcm_max_constellation_tx = (p_c_sta->he_bitmask >> WIFI_STA_CONFIG_2_he_dcm_max_constellation_tx_BITS) & 0x03;
-		/* WIFI_STA_CONFIG_2_he_dcm_max_constellation_rx is two bits wide */
-		p_a_sta->he_dcm_max_constellation_rx = (p_c_sta->he_bitmask >> WIFI_STA_CONFIG_2_he_dcm_max_constellation_rx_BITS) & 0x03;
-
-		p_a_sta->he_mcs9_enabled = EH_CP_GET_BIT(WIFI_STA_CONFIG_2_he_mcs9_enabled_BIT, p_c_sta->he_bitmask);
-		p_a_sta->he_su_beamformee_disabled = EH_CP_GET_BIT(WIFI_STA_CONFIG_2_he_su_beamformee_disabled_BIT, p_c_sta->he_bitmask);
-		p_a_sta->he_trig_su_bmforming_feedback_disabled = EH_CP_GET_BIT(WIFI_STA_CONFIG_2_he_trig_su_bmforming_feedback_disabled_BIT, p_c_sta->he_bitmask);
-		p_a_sta->he_trig_mu_bmforming_partial_feedback_disabled = EH_CP_GET_BIT(WIFI_STA_CONFIG_2_he_trig_mu_bmforming_partial_feedback_disabled_BIT, p_c_sta->he_bitmask);
-		p_a_sta->he_trig_cqi_feedback_disabled = EH_CP_GET_BIT(WIFI_STA_CONFIG_2_he_trig_cqi_feedback_disabled_BIT, p_c_sta->he_bitmask);
-
-#if EH_CP_WIFI_GOT_STA_VHT_CFG
-		p_a_sta->vht_su_beamformee_disabled = EH_CP_GET_BIT(WIFI_STA_CONFIG_2_vht_su_beamformee_disabled, p_c_sta->he_bitmask);
-		p_a_sta->vht_mu_beamformee_disabled = EH_CP_GET_BIT(WIFI_STA_CONFIG_2_vht_mu_beamformee_disabled, p_c_sta->he_bitmask);
-		p_a_sta->vht_mcs8_enabled = EH_CP_GET_BIT(WIFI_STA_CONFIG_2_vht_mcs8_enabled, p_c_sta->he_bitmask);
-#endif
-#if EH_CP_WIFI_GOT_STA_MAX_BW_NEG
-		p_a_sta->max_bandwidth_negotiation_enabled_2g = EH_CP_GET_BIT(WIFI_STA_CONFIG_2_max_bandwidth_negotiation_enabled_2g_BIT, p_c_sta->he_bitmask);
-		p_a_sta->max_bandwidth_negotiation_enabled_5g = EH_CP_GET_BIT(WIFI_STA_CONFIG_2_max_bandwidth_negotiation_enabled_5g_BIT, p_c_sta->he_bitmask);
-#endif
-
-#if EH_CP_DECODE_WIFI_RESERVED_FIELD
-#if EH_CP_WIFI_NEW_RESERVED_FIELDS
-		p_a_sta->reserved2 = WIFI_STA_CONFIG_2_GET_RESERVED_VAL(p_c_sta->he_bitmask);
-#else
-		p_a_sta->he_reserved = WIFI_STA_CONFIG_2_GET_RESERVED_VAL(p_c_sta->he_bitmask);
-#endif
-#endif
+		eh_cp_wifi_sta_cfg_apply_he_bitmask(p_a_sta, p_c_sta->he_bitmask);
 
 		RPC_REQ_COPY_STR(p_a_sta->sae_h2e_identifier, p_c_sta->sae_h2e_identifier, SAE_H2E_IDENTIFIER_LEN);
 		RPC_RET_FAIL_IF(eh_cp_feat_wifi_set_sta_config(req_payload->iface, &cfg));
@@ -915,22 +725,7 @@ esp_err_t req_wifi_scan_get_ap_num(Rpc *req, Rpc *resp, void *priv_data)
 // function only copies data: any required memory in the rpc struct must be allocated already
 static int copy_ap_record_to_rpc_struct(WifiApRecord *rpc, wifi_ap_record_t *scan)
 {
-	ESP_LOGD(TAG, "Ssid: %s, Bssid: " MACSTR, scan->ssid, MAC2STR(scan->bssid));
-	ESP_LOGD(TAG, "Primary: %u Second: %u Rssi: %d Authmode: %u",
-		scan->primary, scan->second,
-		scan->rssi, scan->authmode
-		);
-	ESP_LOGD(TAG, "PairwiseCipher: %u Groupcipher: %u Ant: %u",
-		scan->pairwise_cipher, scan->group_cipher,
-		scan->ant
-		);
-	ESP_LOGD(TAG, "Bitmask: 11b:%u g:%u n:%u a:%u ac:%u ax:%u lr:%u wps:%u ftm_resp:%u ftm_ini:%u res: %u",
-		scan->phy_11b, scan->phy_11g, scan->phy_11n,
-		scan->phy_11a, scan->phy_11ac, scan->phy_11ax,
-		scan->phy_lr,
-		scan->wps, scan->ftm_responder,
-		scan->ftm_initiator, scan->reserved
-		);
+	eh_cp_wifi_ap_rec_log(scan);
 	RPC_COPY_STR(rpc->ssid, scan->ssid, SSID_LENGTH);
 	RPC_COPY_BYTES(rpc->bssid, scan->bssid, BSSID_BYTES_SIZE);
 	rpc->primary         = scan->primary;
@@ -941,43 +736,7 @@ static int copy_ap_record_to_rpc_struct(WifiApRecord *rpc, wifi_ap_record_t *sca
 	rpc->group_cipher    = scan->group_cipher;
 	rpc->ant             = scan->ant;
 
-	/*Bitmask*/
-	if (scan->phy_11b)
-		EH_CP_SET_BIT(WIFI_SCAN_AP_REC_phy_11b_BIT,rpc->bitmask);
-
-	if (scan->phy_11g)
-		EH_CP_SET_BIT(WIFI_SCAN_AP_REC_phy_11g_BIT,rpc->bitmask);
-
-	if (scan->phy_11n)
-		EH_CP_SET_BIT(WIFI_SCAN_AP_REC_phy_11n_BIT,rpc->bitmask);
-
-	if (scan->phy_lr)
-		EH_CP_SET_BIT(WIFI_SCAN_AP_REC_phy_lr_BIT,rpc->bitmask);
-
-	if (scan->phy_11a)
-		EH_CP_SET_BIT(WIFI_SCAN_AP_REC_phy_11a_BIT,rpc->bitmask);
-
-	if (scan->phy_11ac)
-		EH_CP_SET_BIT(WIFI_SCAN_AP_REC_phy_11ac_BIT,rpc->bitmask);
-
-	if (scan->phy_11ax)
-		EH_CP_SET_BIT(WIFI_SCAN_AP_REC_phy_11ax_BIT,rpc->bitmask);
-
-	if (scan->wps)
-		EH_CP_SET_BIT(WIFI_SCAN_AP_REC_wps_BIT,rpc->bitmask);
-
-	if (scan->ftm_responder)
-		EH_CP_SET_BIT(WIFI_SCAN_AP_REC_ftm_responder_BIT,rpc->bitmask);
-
-	if (scan->ftm_initiator)
-		EH_CP_SET_BIT(WIFI_SCAN_AP_REC_ftm_initiator_BIT,rpc->bitmask);
-
-#if EH_CP_WIFI_GOT_AP_REC_AKM_DPP
-	if (scan->akm_dpp)
-		EH_CP_SET_BIT(WIFI_SCAN_AP_REC_akm_dpp_BIT,rpc->bitmask);
-#endif
-
-	WIFI_SCAN_AP_SET_RESERVED_VAL(scan->reserved, rpc->bitmask);
+	rpc->bitmask = eh_cp_wifi_ap_rec_bitmask(scan);
 
 	/* country */
 	RPC_COPY_BYTES(rpc->country->cc, scan->country.cc, sizeof(scan->country.cc));
@@ -989,27 +748,9 @@ static int copy_ap_record_to_rpc_struct(WifiApRecord *rpc, wifi_ap_record_t *sca
 #endif
 	rpc->country->policy       = scan->country.policy;
 
-	ESP_LOGD(TAG, "Country cc:%c%c schan: %u nchan: %u max_tx_pow: %d policy: %u",
-		scan->country.cc[0], scan->country.cc[1], scan->country.schan, scan->country.nchan,
-		scan->country.max_tx_power, scan->country.policy);
-
 	/* he_ap */
-	WifiHeApInfo * p_c_he_ap = rpc->he_ap;
-	wifi_he_ap_info_t * p_a_he_ap = &scan->he_ap;
-
-	// bss_color uses six bits
-	p_c_he_ap->bitmask = (p_a_he_ap->bss_color & WIFI_HE_AP_INFO_BSS_COLOR_BITS);
-
-	if (p_a_he_ap->partial_bss_color)
-		EH_CP_SET_BIT(WIFI_HE_AP_INFO_partial_bss_color_BIT,p_c_he_ap->bitmask);
-
-	if (p_a_he_ap->bss_color_disabled)
-		EH_CP_SET_BIT(WIFI_HE_AP_INFO_bss_color_disabled_BIT,p_c_he_ap->bitmask);
-
-	p_c_he_ap->bssid_index = p_a_he_ap->bssid_index;
-
-	ESP_LOGD(TAG, "HE_AP: bss_color %d, partial_bss_color %d, bss_color_disabled %d",
-		p_a_he_ap->bss_color, p_a_he_ap->bss_color_disabled, p_a_he_ap->bss_color_disabled);
+	rpc->he_ap->bitmask = eh_cp_wifi_he_ap_bitmask(&scan->he_ap);
+	rpc->he_ap->bssid_index = scan->he_ap.bssid_index;
 
 	rpc->bandwidth    = scan->bandwidth;
 	rpc->vht_ch_freq1 = scan->vht_ch_freq1;
@@ -1055,7 +796,6 @@ err:
 esp_err_t req_wifi_scan_get_ap_records(Rpc *req, Rpc *resp, void *priv_data)
 {
 	uint16_t number = 0;
-	uint16_t ap_count = 0;
 	int ret = 0;
 	uint16_t i;
 
@@ -1066,33 +806,8 @@ esp_err_t req_wifi_scan_get_ap_records(Rpc *req, Rpc *resp, void *priv_data)
 			rpc__resp__wifi_scan_get_ap_records__init);
 
 	EH_ASSIGN_NARROW(number, req->req_wifi_scan_get_ap_records->number);
-	ESP_LOGD(TAG,"n_elem_scan_list predicted: %u\n", number);
-
-	/* number is host-supplied. Ask the radio how many records exist and
-	 * allocate the smaller of the two, so a wrong or hostile count cannot
-	 * turn into a multi-megabyte request on the coprocessor. */
-	ret = esp_wifi_scan_get_ap_num(&ap_count);
-	if (ret || !ap_count) {
-		ESP_LOGE(TAG,"esp_wifi_scan_get_ap_num: ret: %d num_ap_scanned:%u", ret, number);
-		resp_payload->resp = ret;
-		goto err;
-	}
-	if (number > ap_count) {
-		ESP_LOGD(TAG,"n_elem_scan_list asked %u, only %u scanned", number, ap_count);
-		number = ap_count;
-	}
-	if (!number) {
-		/* Host asked for none: answer SUCCESS with an empty list. */
-		ESP_LOGD(TAG,"n_elem_scan_list asked 0 records");
-		goto err;
-	}
-
-	p_a_ap_list = (wifi_ap_record_t *)calloc(number, sizeof(wifi_ap_record_t));
-	RPC_RET_FAIL_IF(!p_a_ap_list);
-
-	ret = esp_wifi_scan_get_ap_records(&number, p_a_ap_list);
-	if(ret) {
-		ESP_LOGE(TAG,"Failed to scan ap records");
+	ret = eh_cp_wifi_scan_ap_list_get(&number, &p_a_ap_list);
+	if (ret || !number) {
 		resp_payload->resp = ret;
 		goto err;
 	}
@@ -1375,31 +1090,7 @@ esp_err_t req_wifi_ap_get_sta_list(Rpc *req, Rpc *resp, void *priv_data)
 		RPC_RESP_COPY_BYTES(p_c_sta_info->mac, &sta.sta[i].mac[0], sizeof(sta.sta[i].mac));
 		p_c_sta_info->rssi = sta.sta[i].rssi;
 
-		if (sta.sta[i].phy_11b)
-			EH_CP_SET_BIT(WIFI_STA_INFO_phy_11b_BIT, p_c_sta_info->bitmask);
-
-		if (sta.sta[i].phy_11g)
-			EH_CP_SET_BIT(WIFI_STA_INFO_phy_11g_BIT, p_c_sta_info->bitmask);
-
-		if (sta.sta[i].phy_11n)
-			EH_CP_SET_BIT(WIFI_STA_INFO_phy_11n_BIT, p_c_sta_info->bitmask);
-
-		if (sta.sta[i].phy_lr)
-			EH_CP_SET_BIT(WIFI_STA_INFO_phy_lr_BIT, p_c_sta_info->bitmask);
-
-		if (sta.sta[i].phy_11ax)
-			EH_CP_SET_BIT(WIFI_STA_INFO_phy_11ax_BIT, p_c_sta_info->bitmask);
-
-		if (sta.sta[i].phy_11a)
-			EH_CP_SET_BIT(WIFI_STA_INFO_phy_11a_BIT, p_c_sta_info->bitmask);
-
-		if (sta.sta[i].phy_11ac)
-			EH_CP_SET_BIT(WIFI_STA_INFO_phy_11ac_BIT, p_c_sta_info->bitmask);
-
-		if (sta.sta[i].is_mesh_child)
-			EH_CP_SET_BIT(WIFI_STA_INFO_is_mesh_child_BIT, p_c_sta_info->bitmask);
-
-		WIFI_STA_INFO_SET_RESERVED_VAL(sta.sta[i].reserved, p_c_sta_info->bitmask);
+		p_c_sta_info->bitmask = eh_cp_wifi_sta_info_bitmask(&sta.sta[i]);
 	}
 	p_c_sta_list->num = sta.num;
 
@@ -2145,16 +1836,7 @@ esp_err_t req_wifi_sta_itwt_setup(Rpc *req, Rpc *resp, void *priv_data)
 	/* setup_config is an optional nested message; reject NULL rather than deref. */
 	RPC_RET_FAIL_IF(!p_c_cfg);
 	p_a_cfg->setup_cmd = p_c_cfg->setup_cmd;
-	p_a_cfg->trigger = EH_CP_GET_BIT(WIFI_ITWT_CONFIG_1_trigger_BIT, p_c_cfg->bitmask_1);
-	p_a_cfg->flow_type = EH_CP_GET_BIT(WIFI_ITWT_CONFIG_1_flow_type_BIT, p_c_cfg->bitmask_1);
-	/* WIFI_ITWT_CONFIG_1_flow_id_BIT is three bits wide */
-	p_a_cfg->flow_id = (p_c_cfg->bitmask_1 >> WIFI_ITWT_CONFIG_1_flow_id_BIT) & 0x07;
-	/* WIFI_ITWT_CONFIG_1_wake_invl_expn_BIT is five bits wide */
-	p_a_cfg->wake_invl_expn = (p_c_cfg->bitmask_1 >> WIFI_ITWT_CONFIG_1_wake_invl_expn_BIT) & 0x1F;
-	p_a_cfg->wake_duration_unit = EH_CP_GET_BIT(WIFI_ITWT_CONFIG_1_wake_duration_unit_BIT, p_c_cfg->bitmask_1);
-#if EH_CP_DECODE_WIFI_RESERVED_FIELD
-	p_a_cfg->reserved = WIFI_ITWT_CONFIG_1_GET_RESERVED_VAL(p_c_cfg->bitmask_1);
-#endif
+	eh_cp_wifi_itwt_cfg_apply_bitmask_1(p_a_cfg, p_c_cfg->bitmask_1);
 	EH_ASSIGN_NARROW(p_a_cfg->min_wake_dura, p_c_cfg->min_wake_dura);
 	EH_ASSIGN_NARROW(p_a_cfg->wake_invl_mant, p_c_cfg->wake_invl_mant);
 	EH_ASSIGN_NARROW(p_a_cfg->twt_id, p_c_cfg->twt_id);

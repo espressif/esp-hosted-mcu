@@ -17,7 +17,6 @@
 #if EH_CP_FEAT_SYSTEM_READY
 #include "eh_cp_feat_system_event.h"
 #endif
-#include "eh_cp_feat_rpc_ext_v2_pbuf.h"
 #if EH_CP_FEAT_RPC_EXT_V2_READY
 #include "eh_cp_linker_tags.h"
 
@@ -35,6 +34,7 @@
 #include "eh_cp_feat_wifi_event.h"
 #endif
 
+#include "eh_cp_rpc_ids.h"
 #include "eh_cp_feat_rpc_ext_v2_priv.h"
 #include "eh_check.h"
 
@@ -79,14 +79,14 @@ static void ext_nw_split_event_dispatcher(void *handler_args, esp_event_base_t b
 		case ESP_HOSTED_CP_FEAT_NW_SPLIT_EVT_NETWORK_UP:
 			ESP_LOGI(TAG, "Network up");
 			rpc_send_event_if_ready(event_id,
-								RPC_ID__Event_DhcpDnsStatus,
+								EH_RPC_ID(Event_DhcpDnsStatus),
 				event_data, sizeof(eh_cp_feat_nw_split_status_t));
 			break;
 
 		case ESP_HOSTED_CP_FEAT_NW_SPLIT_EVT_NETWORK_DOWN:
 			ESP_LOGI(TAG, "Network down");
 			rpc_send_event_if_ready(event_id,
-								RPC_ID__Event_DhcpDnsStatus,
+								EH_RPC_ID(Event_DhcpDnsStatus),
 				event_data, sizeof(eh_cp_feat_nw_split_status_t));
 			break;
 
@@ -99,7 +99,7 @@ static void ext_nw_split_event_dispatcher(void *handler_args, esp_event_base_t b
 
 			memcpy(buf, &type, sizeof(type));
 			memcpy(buf + sizeof(type), &a, sizeof(a));
-			rpc_send_event_if_ready(event_id, RPC_ID__Event_Context, buf, sizeof(buf));
+			rpc_send_event_if_ready(event_id, EH_RPC_ID(Event_Context), buf, sizeof(buf));
 			break;
 		}
 
@@ -157,21 +157,21 @@ static void ext_dpp_event_dispatcher(void *handler_args, esp_event_base_t base,
 			wifi_event_dpp_uri_ready_t *uri = (wifi_event_dpp_uri_ready_t *)event_data;
 			int uri_len = uri->uri_data_len;
 			rpc_send_event_if_ready(event_id,
-					RPC_ID__Event_WifiDppUriReady,
+					EH_RPC_ID(Event_WifiDppUriReady),
 					event_data, sizeof(wifi_event_dpp_uri_ready_t) + uri_len);
 			break;
 
 		} case EH_CP_FEAT_WIFI_EXT_DPP_EVT_CFG_RECVD: {
 			ESP_LOGD(TAG, "WIFI DPP cfg received");
 			rpc_send_event_if_ready(event_id,
-					RPC_ID__Event_WifiDppCfgRecvd,
+					EH_RPC_ID(Event_WifiDppCfgRecvd),
 					event_data, sizeof(wifi_event_dpp_config_received_t));
 			break;
 
 		} case EH_CP_FEAT_WIFI_EXT_DPP_EVT_FAILED: {
 			ESP_LOGD(TAG, "WIFI DPP failed");
 			rpc_send_event_if_ready(event_id,
-					RPC_ID__Event_WifiDppFail,
+					EH_RPC_ID(Event_WifiDppFail),
 					event_data, sizeof(wifi_event_dpp_failed_t));
 			break;
 
@@ -225,21 +225,21 @@ static void wifi_event_dispatcher(void *handler_args, esp_event_base_t base,
 
 	switch (event_id) {
 		case EH_CP_FEAT_WIFI_EVT_WITH_NO_ARGS: {
-			rpc_send_event_if_ready(event_id, RPC_ID__Event_WifiEventNoArgs,
+			rpc_send_event_if_ready(event_id, EH_RPC_ID(Event_WifiEventNoArgs),
 				event_data, sizeof(int32_t));
 			break;
 
 		} case EH_CP_FEAT_WIFI_EVT_STA_STARTED: {
 			int32_t wifi_event_id = WIFI_EVENT_STA_START;
 			rpc_send_event_if_ready(event_id,
-									RPC_ID__Event_WifiEventNoArgs,
+									EH_RPC_ID(Event_WifiEventNoArgs),
 				&wifi_event_id, sizeof(wifi_event_id));
 			break;
 
 		} case EH_CP_FEAT_WIFI_EVT_STA_STOPPED: {
 			int32_t wifi_event_id2 = WIFI_EVENT_STA_STOP;
 			rpc_send_event_if_ready(event_id,
-								RPC_ID__Event_WifiEventNoArgs,
+								EH_RPC_ID(Event_WifiEventNoArgs),
 				&wifi_event_id2, sizeof(wifi_event_id2));
 			break;
 
@@ -247,7 +247,7 @@ static void wifi_event_dispatcher(void *handler_args, esp_event_base_t base,
 			ESP_LOGI(TAG, "softap started");
 			int32_t wifi_event_id3 = WIFI_EVENT_AP_START;
 			rpc_send_event_if_ready(event_id,
-								RPC_ID__Event_WifiEventNoArgs,
+								EH_RPC_ID(Event_WifiEventNoArgs),
 				&wifi_event_id3, sizeof(wifi_event_id3));
 			break;
 
@@ -255,14 +255,14 @@ static void wifi_event_dispatcher(void *handler_args, esp_event_base_t base,
 			ESP_LOGI(TAG, "softap stopped");
 			int32_t wifi_event_id4 = WIFI_EVENT_AP_STOP;
 			rpc_send_event_if_ready(event_id,
-								RPC_ID__Event_WifiEventNoArgs,
+								EH_RPC_ID(Event_WifiEventNoArgs),
 				&wifi_event_id4, sizeof(wifi_event_id4));
 			break;
 
 		} case EH_CP_FEAT_WIFI_EVT_STA_CONNECTED_TO_AP: {
 			ESP_LOGI(TAG, "Sta mode connected");
 			rpc_send_event_if_ready(event_id,
-								RPC_ID__Event_StaConnected,
+								EH_RPC_ID(Event_StaConnected),
 				event_data, sizeof(wifi_event_sta_connected_t));
 
 			break;
@@ -270,28 +270,28 @@ static void wifi_event_dispatcher(void *handler_args, esp_event_base_t base,
 		} case EH_CP_FEAT_WIFI_EVT_STA_DISCONNECTED_FROM_AP: {
 			ESP_LOGI(TAG, "Sta mode disconnect");
 			rpc_send_event_if_ready(event_id,
-								RPC_ID__Event_StaDisconnected,
+								EH_RPC_ID(Event_StaDisconnected),
 				event_data, sizeof(wifi_event_sta_disconnected_t));
 			break;
 
 		} case EH_CP_FEAT_WIFI_EVT_STA_CONNECTED_TO_ESP_SOFTAP: {
 			ESP_LOGI(TAG, "station connected to ESP SoftAP");
 			rpc_send_event_if_ready(event_id,
-								RPC_ID__Event_AP_StaConnected,
+								EH_RPC_ID(Event_AP_StaConnected),
 				event_data, sizeof(wifi_event_ap_staconnected_t));
 			break;
 
 		} case EH_CP_FEAT_WIFI_EVT_STA_DISCONNECTED_FROM_ESP_SOFTAP: {
 			ESP_LOGI(TAG, "station disconnected from ESP SoftAP");
 			rpc_send_event_if_ready(event_id,
-								RPC_ID__Event_AP_StaDisconnected,
+								EH_RPC_ID(Event_AP_StaDisconnected),
 				event_data, sizeof(wifi_event_ap_stadisconnected_t));
 			break;
 
 		} case EH_CP_FEAT_WIFI_EVT_SCAN_DONE: {
 			ESP_LOGI(TAG, "Wi-Fi sta scan done");
 			rpc_send_event_if_ready(event_id,
-								RPC_ID__Event_StaScanDone,
+								EH_RPC_ID(Event_StaScanDone),
 				event_data, sizeof(wifi_event_sta_scan_done_t));
 			break;
 
@@ -355,7 +355,7 @@ static void system_event_dispatcher(void *handler_args, esp_event_base_t base,
 		}
 			ESP_LOGI(TAG, "ESP init event");
 			rpc_send_event_if_ready(event_id,
-								RPC_ID__Event_ESPInit,
+								EH_RPC_ID(Event_ESPInit),
 				NULL, 0);
 		return;
 	}
@@ -369,7 +369,7 @@ static void system_event_dispatcher(void *handler_args, esp_event_base_t base,
 		ESP_LOGI(TAG, "Heartbeat event");
 		hb_num++;
 		rpc_send_event_if_ready(event_id,
-							RPC_ID__Event_Heartbeat,
+							EH_RPC_ID(Event_Heartbeat),
 			NULL, 0);
 		return;
 	}

@@ -15,6 +15,7 @@
 #include "eh_cp_feat_rpc.h"
 #include "eh_cp_rpc.h"
 #include "eh_cp_feat_rpc_ext_v2_priv.h"
+#include "eh_cp_feat_rpc_ext_v2_sys.h"
 #include "eh_transport_cp.h"
 
 #if EH_CP_FEAT_NW_SPLIT_READY
@@ -98,23 +99,19 @@ esp_err_t req_set_dhcp_dns_status(Rpc *req, Rpc *resp, void *priv_data)
 
 int32_t ctx_nw_split_ip_owner(const ProtobufCBinaryData *in, ProtobufCBinaryData *out)
 {
-	eh_ctx_ip_owner_req_t rq;
-	eh_ctx_ip_owner_t a = {0};
-	bool pending = false;
+	uint8_t buf[16];
+	size_t n = 0;
+	int32_t rc = eh_cp_ctx_nw_split_ip_owner(in->data, in->len, buf, sizeof(buf), &n);
 
-	if (!eh_ctx_unpack(&rq, sizeof(rq), sizeof(rq), in->data, in->len)) {
-		return ESP_ERR_INVALID_ARG;
+	if (n) {
+		out->data = malloc(n);
+		if (!out->data) {
+			return ESP_ERR_NO_MEM;
+		}
+		memcpy(out->data, buf, n);
+		out->len = n;
 	}
-	esp_err_t rc = eh_cp_feat_nw_split_set_ip_owner(rq.owner, &a.owner, &pending);
-	a.pending = pending;
-	out->data = malloc(sizeof(a));
-	if (!out->data) {
-		return ESP_ERR_NO_MEM;
-	}
-	memcpy(out->data, &a, sizeof(a));
-	out->len = sizeof(a);
 	return rc;
 }
-
 #endif /* EH_CP_FEAT_NW_SPLIT_READY */
 #endif /* EH_CP_FEAT_RPC_EXT_V2_READY */
