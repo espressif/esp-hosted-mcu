@@ -16,11 +16,14 @@
 #include "eh_caps.h"             /* capability bit definitions          */
 #include "eh_cp_feat_rpc.h"
 #include "eh_cp_feat_rpc_ext_v2.h"
+#include "eh_cp_rpc_ids.h"
 #include "eh_cp_feat_rpc_ext_v2_priv.h" /* mcu_rpc_req_prep, mcu_rpc_evt_prep */
+#if EH_CP_RPC_CODEC_NANOPB
+#include "eh_cp_feat_rpc_ext_v2_npb.h"
+#endif
 #if EH_CP_FEAT_PEER_DATA_READY
 #include "eh_cp_feat_peer_data.h" /* register_send_fn */
 #endif
-#include "gen_v2.h"          /* RPC_ID__Event_CustomRpc */
 #include "eh_check.h"
 
 /* Priority 60 — after host_ps (50) but BEFORE the CLI (80). The CLI's init
@@ -38,12 +41,20 @@ EH_CP_FEAT_REGISTER(eh_cp_feat_rpc_ext_v2_init,
 static const char *TAG = "ehcp_mcu_core";
 
 /* eh_rpc.proto: Req 0x100/0x184, Evt 0x300/0x315 — exclude sentinels. */
-#define MCU_REQ_MSG_ID_MIN    (RPC_ID__Req_Base   + 1)
-#define MCU_REQ_MSG_ID_MAX    (RPC_ID__Req_Max    - 1)
-#define MCU_EVT_MSG_ID_MIN    (RPC_ID__Event_Base + 1)
-#define MCU_EVT_MSG_ID_MAX    (RPC_ID__Event_Max  - 1)
+#define MCU_REQ_MSG_ID_MIN    (EH_RPC_ID(Req_Base)   + 1)
+#define MCU_REQ_MSG_ID_MAX    (EH_RPC_ID(Req_Max)    - 1)
+#define MCU_EVT_MSG_ID_MIN    (EH_RPC_ID(Event_Base) + 1)
+#define MCU_EVT_MSG_ID_MAX    (EH_RPC_ID(Event_Max)  - 1)
 
 static bool g_mcu_rpc_registered = false;
+
+#if EH_CP_RPC_CODEC_NANOPB
+#define MCU_REQ_PREP  eh_cp_rpc_npb_req_prep
+#define MCU_EVT_PREP  eh_cp_rpc_npb_evt_prep
+#else
+#define MCU_REQ_PREP  mcu_rpc_req_prep
+#define MCU_EVT_PREP  mcu_rpc_evt_prep
+#endif
 
 #if EH_CP_FEAT_PEER_DATA_READY
 /* peer_data → RPC: emit the CustomRpc event. eh_cp_rpc_send_event() encodes
@@ -53,7 +64,7 @@ static esp_err_t peer_data_rpc_send(uint32_t msg_id,
 {
     const eh_cp_custom_evt_t e = { .msg_id = msg_id, .data = data, .len = len };
 
-    return eh_cp_rpc_send_event(RPC_ID__Event_CustomRpc, &e, sizeof(e));
+    return eh_cp_rpc_send_event(EH_RPC_ID(Event_CustomRpc), &e, sizeof(e));
 }
 #endif /* EH_CP_FEAT_PEER_DATA_READY */
 
@@ -74,16 +85,16 @@ esp_err_t eh_cp_feat_rpc_ext_v2_init(void)
     esp_err_t ret;
 
     ret = eh_cp_rpc_req_register_out(MCU_REQ_MSG_ID_MIN, MCU_REQ_MSG_ID_MAX,
-                                     mcu_rpc_req_prep, NULL);
+                                     MCU_REQ_PREP, NULL);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to register MCU req range: %s", esp_err_to_name(ret));
         return ret;
     }
 
-    EH_CHECK_OK_WARN(eh_cp_rpc_req_register_slow(RPC_ID__Req_WifiScanStart));
+    EH_CHECK_OK_WARN(eh_cp_rpc_req_register_slow(EH_RPC_ID(Req_WifiScanStart)));
 
     ret = eh_cp_rpc_evt_register_out(MCU_EVT_MSG_ID_MIN, MCU_EVT_MSG_ID_MAX,
-                                     mcu_rpc_evt_prep, NULL);
+                                     MCU_EVT_PREP, NULL);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to register MCU evt range: %s", esp_err_to_name(ret));
         return ret;

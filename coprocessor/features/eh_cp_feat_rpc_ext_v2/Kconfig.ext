@@ -19,6 +19,22 @@ config ESP_HOSTED_CP_FEAT_RPC_EXT_V2_AUTO_INIT
 		Registers the MCU request-id range ([0x101 .. RPC_ID__Req_Max-1])
 		with the CP's RPC dispatcher at boot.
 
+choice ESP_HOSTED_CP_RPC_CODEC
+	prompt "RPC V2 message codec"
+	depends on ESP_HOSTED_CP_FEAT_RPC_EXT_V2_READY
+	default ESP_HOSTED_CP_RPC_CODEC_PROTOBUF_C
+	help
+		Library that decodes RPC V2 requests and encodes responses and events
+		on the coprocessor. Same wire format in both. nanopb gives a smaller
+		image and checks field sizes at decode.
+
+	config ESP_HOSTED_CP_RPC_CODEC_PROTOBUF_C
+		bool "protobuf-c"
+
+	config ESP_HOSTED_CP_RPC_CODEC_NANOPB
+		bool "nanopb"
+endchoice
+
 #menu "ESP-Hosted MCU Configuration"
 #    depends on ESP_HOSTED_CP_FOR_MCU
 #
