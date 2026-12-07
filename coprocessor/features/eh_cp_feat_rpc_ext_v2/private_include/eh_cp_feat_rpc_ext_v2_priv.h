@@ -17,6 +17,7 @@
 #include "esp_event.h"
 #include "eh_cp_idf_compat.h"
 #include "eh_cp_master_config.h"
+#include "eh_cp_rpc_out.h"
 
 /* Component headers */
 #if EH_CP_FEAT_PEER_DATA_READY
@@ -287,12 +288,12 @@ static inline bool eh_cp_dup_str_bounded(ProtobufCBinaryData *dest,
       return ESP_OK;                                                             \
     }
 
-/* Protocomm callbacks for protobuf processing - these exist in eh_cp_feat_rpc_ext_v2_rpc_core.c */
-esp_err_t mcu_rpc_event_handler(uint32_t session_id, const uint8_t *inbuf, ssize_t inlen,
-    uint8_t **outbuf, ssize_t *outlen, void *priv_data);
-
-esp_err_t mcu_rpc_req_handler(uint32_t session_id, const uint8_t *inbuf, ssize_t inlen,
-    uint8_t **outbuf, ssize_t *outlen, void *priv_data);
+/* protobuf-c request and event preparation (eh_cp_feat_rpc_ext_v2_hooks.c);
+ * the RPC core encodes the prepared message into its frame. */
+esp_err_t mcu_rpc_req_prep(void *ctx, uint32_t msg_id, const uint8_t *inbuf,
+    uint16_t inlen, eh_cp_rpc_out_t *out);
+esp_err_t mcu_rpc_evt_prep(void *ctx, uint32_t event_id, const void *data,
+    uint16_t len, eh_cp_rpc_out_t *out);
 
 /* Internal functions - these exist in eh_cp_feat_rpc_ext_v2_rpc_dispatcher_*.c */
 esp_err_t eh_cp_feat_rpc_ext_v2_rpc_evt_dispatcher(Rpc *ntfy, void *priv_data, const uint8_t *inbuf, size_t inlen);

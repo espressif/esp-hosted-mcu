@@ -16,6 +16,7 @@ endif()
 target_include_directories(eh_cp_feat_rpc
     PUBLIC
         "include"
+        "internal_include"
     PRIVATE
         "src"
         "$ENV{IDF_PATH}/components/protocomm/src/common"

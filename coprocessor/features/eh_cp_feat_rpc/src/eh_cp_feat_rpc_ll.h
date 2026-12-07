@@ -14,6 +14,7 @@
 
 #include "esp_err.h"
 #include "protocomm.h"
+#include "eh_cp_rpc_out.h"
 #include <stdbool.h>
 #include <sys/types.h>
 
@@ -57,6 +58,17 @@ protocomm_t *eh_cp_protocomm_get_instance(void);
 bool eh_cp_rpc_ll_is_ready(void);
 /* Sends an encoded event on the event endpoint. Takes buf: freed on every path. */
 esp_err_t eh_cp_rpc_ll_send_evt_owned(uint8_t *buf, int len);
+/* Sends a prepared event; the frame is allocated here and owned by the RPC path. Calls done. */
+esp_err_t eh_cp_rpc_ll_send_evt_out(eh_cp_rpc_out_t *out);
+
+/* size, cap check, alloc(head + size), write, length check; done on every path.
+ * On ESP_OK *buf is the allocation start and *total = head + size. */
+esp_err_t eh_cp_rpc_out_alloc_write(eh_cp_rpc_out_t *out, size_t head, size_t max,
+		uint8_t **buf, size_t *total);
+
+/* Prepare-style handler: fills out, *buf stays NULL. Public-API handler: its own buffer in *buf. */
+esp_err_t eh_cp_rpc_dispatch_req_out(uint32_t msg_id, const void *req_buf, uint16_t req_len,
+		eh_cp_rpc_out_t *out, uint8_t **buf, uint16_t *buf_len);
 
 esp_err_t eh_cp_rpc_dispatch_req(uint32_t msg_id,
                                          const void *req_buf, uint16_t req_len,

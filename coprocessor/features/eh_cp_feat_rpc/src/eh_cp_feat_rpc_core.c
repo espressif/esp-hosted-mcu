@@ -6,11 +6,15 @@
 
 /* RPC low-level path: TLV framing + msg_id dispatch on one task.
  *
- *   request: rx cb --copy--> q --> rpc task: parse TLV, dispatch, frame --> serial_write
- *   event:   owned pb buf -----> q --> rpc task: frame ---------------------> serial_write
+ *   request: rx cb --copy--> q --> rpc task (or slow worker): parse TLV, dispatch,
+ *            encode into a new frame --> serial_write
+ *   event:   caller: encode into a new frame --> q --> rpc task --> serial_write
  *
- * Every queued buffer has one owner: the queue item until the task takes it,
- * then the task, which frees it (serial_write frees the frame it is given). */
+ * The core allocates every frame and the encoder writes into it. Handlers
+ * registered through the public API return their own buffer instead; that
+ * buffer is copied into a frame (fallback). Every queued buffer has one owner:
+ * the queue item until the task takes it, then the task; serial_write frees
+ * the frame it is given. */
 
 #include <stdlib.h>
 #include <string.h>
@@ -46,11 +50,11 @@ static const char TAG[] = "ehcp_rpc_core";
 #define RPC_V3_ID_MIN         0x400u
 #define RPC_V3_ID_MAX         0x9FFu
 
-typedef enum { ITEM_EXIT, ITEM_REQ, ITEM_EVT } item_kind_t;
+typedef enum { ITEM_EXIT, ITEM_REQ, ITEM_EVT, ITEM_FRAME } item_kind_t;
 
 typedef struct {
 	item_kind_t kind;
-	uint8_t    *buf;    /* REQ: raw TLV request; EVT: encoded event */
+	uint8_t    *buf;    /* REQ: raw TLV request; EVT: encoded event; FRAME: framed event */
 	uint16_t    len;
 } rpc_item_t;
 
@@ -95,6 +99,22 @@ static uint8_t *tlv_frame(const char *ep, const uint8_t *data, size_t len, size_
 	memcpy(f + 2 * TLV_HDR_LEN + ep_len, data, len);
 	*out_len = total;
 	return f;
+}
+
+/* Encodes a prepared message into a new frame on ep; done runs on every path. */
+static esp_err_t frame_out(const char *ep, eh_cp_rpc_out_t *out, uint8_t **frame, size_t *flen)
+{
+	size_t ep_len = strlen(ep);
+	size_t head = 2 * TLV_HDR_LEN + ep_len;
+	esp_err_t r = eh_cp_rpc_out_alloc_write(out, head, TLV_FRAME_MAX, frame, flen);
+
+	if (r != ESP_OK) {
+		return r;
+	}
+	put_tlv_hdr(*frame, TLV_T_EPNAME, ep_len);
+	memcpy(*frame + TLV_HDR_LEN, ep, ep_len);
+	put_tlv_hdr(*frame + TLV_HDR_LEN + ep_len, TLV_T_DATA, *flen - head);
+	return ESP_OK;
 }
 
 /* Frames data on ep and transmits. Caller still owns data. */
@@ -196,13 +216,26 @@ static bool handle_req(uint8_t *buf, uint16_t len, bool may_offload)
 		return false;
 	}
 
+	eh_cp_rpc_out_t out = {0};
 	uint8_t *resp = NULL;
 	uint16_t resp_len = 0;
-	esp_err_t r = eh_cp_rpc_dispatch_req(msg_id, data, (uint16_t)data_len, &resp, &resp_len);
+	esp_err_t r = eh_cp_rpc_dispatch_req_out(msg_id, data, (uint16_t)data_len,
+	                                         &out, &resp, &resp_len);
 
-	if (r == ESP_OK && resp && resp_len) {
+	if (r == ESP_OK && out.write) {
+		uint8_t *f = NULL;
+		size_t flen = 0;
+
+		r = frame_out(ep, &out, &f, &flen);
+		if (r == ESP_OK) {
+			r = s_write(f, (ssize_t)flen);   /* frees f on every path */
+		}
+	} else if (r == ESP_OK && resp && resp_len) {
 		r = send_framed(ep, resp, resp_len);
-	} else {
+	} else if (r == ESP_OK) {
+		r = ESP_ERR_INVALID_SIZE;
+	}
+	if (r != ESP_OK) {
 		ESP_LOGW(TAG, "dispatch failed for 0x%04"PRIx32": %s", msg_id, esp_err_to_name(r));
 	}
 	free(resp);
@@ -268,6 +301,12 @@ static void rpc_task(void *arg)
 		if (s_exit) {
 			free(it.buf);
 			break;
+		}
+		if (it.kind == ITEM_FRAME) {
+			if (s_write(it.buf, (ssize_t)it.len) != ESP_OK) {   /* frees it.buf */
+				ESP_LOGW(TAG, "event send failed");
+			}
+			continue;
 		}
 		if (it.kind == ITEM_EVT) {
 			ESP_HEXLOGV("pserial_evt_rx", it.buf, it.len, 32);
@@ -407,6 +446,24 @@ esp_err_t eh_cp_rpc_ll_send_evt_owned(uint8_t *buf, int len)
 	}
 	rpc_item_t it = { .kind = ITEM_EVT, .buf = buf, .len = (uint16_t)len };
 
+	return enqueue(&it, pdMS_TO_TICKS(EVT_Q_WAIT_MS));
+}
+
+esp_err_t eh_cp_rpc_ll_send_evt_out(eh_cp_rpc_out_t *out)
+{
+	rpc_item_t it = { .kind = ITEM_FRAME };
+	size_t flen = 0;
+	esp_err_t r;
+
+	if (!s_ready) {
+		out->done(out->msg);
+		return ESP_ERR_INVALID_STATE;
+	}
+	r = frame_out(s_evt_ep, out, &it.buf, &flen);
+	if (r != ESP_OK) {
+		return r;
+	}
+	it.len = (uint16_t)flen;
 	return enqueue(&it, pdMS_TO_TICKS(EVT_Q_WAIT_MS));
 }
 

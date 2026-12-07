@@ -30,7 +30,8 @@ static const char TAG[] = "ehcp_rpc_reg";
 typedef struct {
     uint16_t             id_min;
     uint16_t             id_max;
-    eh_rpc_req_handler_t handler;
+    eh_rpc_req_handler_t handler;   /* public API: returns its own buffer */
+    eh_cp_rpc_req_prep_t prep;      /* in-tree: the core encodes into its frame */
     void                *ctx;
 } rpc_req_entry_t;
 
@@ -38,6 +39,7 @@ typedef struct {
     uint16_t               id_min;
     uint16_t               id_max;
     eh_rpc_evt_serialise_t serialise;
+    eh_cp_rpc_evt_prep_t   prep;
     void                  *ctx;
 } rpc_evt_entry_t;
 
@@ -131,10 +133,10 @@ static esp_err_t table_grow(void **table_ptr, size_t *cap,
     return ESP_OK;
 }
 
-esp_err_t eh_cp_rpc_req_register(uint16_t id_min, uint16_t id_max,
-                                          eh_rpc_req_handler_t handler, void *ctx)
+static esp_err_t req_register(uint16_t id_min, uint16_t id_max,
+        eh_rpc_req_handler_t handler, eh_cp_rpc_req_prep_t prep, void *ctx)
 {
-    if (!handler) {
+    if (!handler && !prep) {
         ESP_LOGE(TAG, "rpc_req_register: NULL handler");
         return ESP_ERR_INVALID_ARG;
     }
@@ -163,14 +165,27 @@ esp_err_t eh_cp_rpc_req_register(uint16_t id_min, uint16_t id_max,
         s_req_table[ins] = s_req_table[ins - 1];
         ins--;
     }
-    s_req_table[ins] = (rpc_req_entry_t){ id_min, id_max, handler, ctx };
+    s_req_table[ins] = (rpc_req_entry_t){ id_min, id_max, handler, prep, ctx };
     s_req_count++;
 
-    ESP_LOGI(TAG, "++ RPC Req [%u]: [0x%04x->0x%04x] => %p (Total %u)",
-             (unsigned int)ins, id_min, id_max, handler, (unsigned int)s_req_count);
+    ESP_LOGI(TAG, "++ RPC Req [%u]: [0x%04x->0x%04x] => %p%s (Total %u)",
+             (unsigned int)ins, id_min, id_max, handler ? (void *)handler : (void *)prep,
+             prep ? " framed" : "", (unsigned int)s_req_count);
 
     eh_cp_rpc_registry_unlock();
     return ESP_OK;
+}
+
+esp_err_t eh_cp_rpc_req_register(uint16_t id_min, uint16_t id_max,
+                                          eh_rpc_req_handler_t handler, void *ctx)
+{
+    return handler ? req_register(id_min, id_max, handler, NULL, ctx) : ESP_ERR_INVALID_ARG;
+}
+
+esp_err_t eh_cp_rpc_req_register_out(uint16_t id_min, uint16_t id_max,
+        eh_cp_rpc_req_prep_t prep, void *ctx)
+{
+    return prep ? req_register(id_min, id_max, NULL, prep, ctx) : ESP_ERR_INVALID_ARG;
 }
 
 esp_err_t eh_cp_rpc_req_unregister(uint16_t id_min, uint16_t id_max)
@@ -193,10 +208,10 @@ esp_err_t eh_cp_rpc_req_unregister(uint16_t id_min, uint16_t id_max)
     return ESP_ERR_NOT_FOUND;
 }
 
-esp_err_t eh_cp_rpc_evt_register(uint16_t id_min, uint16_t id_max,
-                                          eh_rpc_evt_serialise_t serialise, void *ctx)
+static esp_err_t evt_register(uint16_t id_min, uint16_t id_max,
+        eh_rpc_evt_serialise_t serialise, eh_cp_rpc_evt_prep_t prep, void *ctx)
 {
-    if (!serialise) {
+    if (!serialise && !prep) {
         ESP_LOGE(TAG, "rpc_evt_register: NULL serialise");
         return ESP_ERR_INVALID_ARG;
     }
@@ -220,13 +235,27 @@ esp_err_t eh_cp_rpc_evt_register(uint16_t id_min, uint16_t id_max,
                                s_evt_count, sizeof(rpc_evt_entry_t));
     if (gr != ESP_OK) { eh_cp_rpc_registry_unlock(); return gr; }
 
-    s_evt_table[s_evt_count++] = (rpc_evt_entry_t){ id_min, id_max, serialise, ctx };
+    s_evt_table[s_evt_count++] = (rpc_evt_entry_t){ id_min, id_max, serialise, prep, ctx };
 
-    ESP_LOGI(TAG, "++ RPC Evt [%u]: [0x%04x->0x%04x] => %p (Total %u)",
-             (unsigned int)(s_evt_count - 1), id_min, id_max, serialise, (unsigned int)s_evt_count);
+    ESP_LOGI(TAG, "++ RPC Evt [%u]: [0x%04x->0x%04x] => %p%s (Total %u)",
+             (unsigned int)(s_evt_count - 1), id_min, id_max,
+             serialise ? (void *)serialise : (void *)prep, prep ? " framed" : "",
+             (unsigned int)s_evt_count);
 
     eh_cp_rpc_registry_unlock();
     return ESP_OK;
+}
+
+esp_err_t eh_cp_rpc_evt_register(uint16_t id_min, uint16_t id_max,
+                                          eh_rpc_evt_serialise_t serialise, void *ctx)
+{
+    return serialise ? evt_register(id_min, id_max, serialise, NULL, ctx) : ESP_ERR_INVALID_ARG;
+}
+
+esp_err_t eh_cp_rpc_evt_register_out(uint16_t id_min, uint16_t id_max,
+        eh_cp_rpc_evt_prep_t prep, void *ctx)
+{
+    return prep ? evt_register(id_min, id_max, NULL, prep, ctx) : ESP_ERR_INVALID_ARG;
 }
 
 esp_err_t eh_cp_rpc_evt_unregister(uint16_t id_min, uint16_t id_max)
@@ -249,9 +278,50 @@ esp_err_t eh_cp_rpc_evt_unregister(uint16_t id_min, uint16_t id_max)
     return ESP_ERR_NOT_FOUND;
 }
 
+esp_err_t eh_cp_rpc_out_alloc_write(eh_cp_rpc_out_t *out, size_t head, size_t max,
+        uint8_t **buf, size_t *total)
+{
+    size_t n = out->size(out->msg);
+    uint8_t *b = NULL;
+    esp_err_t r = ESP_OK;
+
+    if (n == 0 || n > max - head) {
+        ESP_LOGE(TAG, "rpc out: %u + %u bytes over cap %u",
+                 (unsigned)head, (unsigned)n, (unsigned)max);
+        r = ESP_ERR_INVALID_SIZE;
+    } else if (!(b = malloc(head + n))) {
+        ESP_LOGE(TAG, "rpc out: alloc of %u failed", (unsigned)(head + n));
+        r = ESP_ERR_NO_MEM;
+    } else if (out->write(out->msg, b + head, n) != n) {
+        ESP_LOGE(TAG, "rpc out: encoded length differs from size %u", (unsigned)n);
+        free(b);
+        b = NULL;
+        r = ESP_FAIL;
+    }
+    out->done(out->msg);
+    *buf = b;
+    *total = head + n;
+    return r;
+}
+
 esp_err_t eh_cp_rpc_dispatch_req(uint32_t msg_id,
                                          const void *req_buf, uint16_t req_len,
                                          uint8_t **out_buf, uint16_t *out_len)
+{
+    eh_cp_rpc_out_t out = {0};
+    esp_err_t r = eh_cp_rpc_dispatch_req_out(msg_id, req_buf, req_len, &out, out_buf, out_len);
+
+    if (r == ESP_OK && out.write) {
+        size_t n = 0;
+
+        r = eh_cp_rpc_out_alloc_write(&out, 0, UINT16_MAX, out_buf, &n);
+        *out_len = (uint16_t)n;
+    }
+    return r;
+}
+
+esp_err_t eh_cp_rpc_dispatch_req_out(uint32_t msg_id, const void *req_buf, uint16_t req_len,
+        eh_cp_rpc_out_t *out, uint8_t **out_buf, uint16_t *out_len)
 {
     ESP_LOGD(TAG, "dispatch_req: enter msg_id=0x%04"PRIx32""
              " req_len=%u req_table_count=%u",
@@ -268,8 +338,12 @@ esp_err_t eh_cp_rpc_dispatch_req(uint32_t msg_id,
             hi = mid;
         } else {
             eh_rpc_req_handler_t handler = s_req_table[mid].handler;
+            eh_cp_rpc_req_prep_t prep = s_req_table[mid].prep;
             void *ctx = s_req_table[mid].ctx;
             eh_cp_rpc_registry_unlock();
+            if (prep) {
+                return prep(ctx, msg_id, req_buf, req_len, out);
+            }
             const eh_rpc_req_params_t params = {
                 .msg_id  = msg_id,
                 .req_buf = (const uint8_t *)req_buf,
@@ -310,8 +384,21 @@ esp_err_t eh_cp_rpc_send_event(uint32_t event_id,
         if (event_id > (uint32_t)s_evt_table[i].id_max) continue;
 
         eh_rpc_evt_serialise_t serialise = s_evt_table[i].serialise;
+        eh_cp_rpc_evt_prep_t prep = s_evt_table[i].prep;
         void *ctx = s_evt_table[i].ctx;
         eh_cp_rpc_registry_unlock();
+
+        if (prep) {
+            eh_cp_rpc_out_t o = {0};
+            esp_err_t r = prep(ctx, event_id, data, len, &o);
+
+            if (r != ESP_OK) {
+                ESP_LOGE(TAG, "send_event: prepare failed for 0x%04"PRIx32": %s",
+                         event_id, esp_err_to_name(r));
+                return r;
+            }
+            return eh_cp_rpc_ll_send_evt_out(&o);
+        }
 
         ESP_LOGD(TAG, "send_event: found serialiser=%p for 0x%04"PRIx32""
                  " data=%p len=%u",
