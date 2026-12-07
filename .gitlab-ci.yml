@@ -342,6 +342,7 @@ build_cp_super_ext:
       - { IDF_IMAGE: "v6.1.1",       TARGET: "esp32c5",  BUS: "" }
       - { IDF_IMAGE: "v5.5.1",       TARGET: "esp32c61", BUS: "" }
       - { IDF_IMAGE: "release-v5.5", TARGET: "esp32c6",  BUS: "CONFIG_ESP_HOSTED_CP_RPC_LL_PROTOCOMM=y" }  # deprecated RPC path
+      - { IDF_IMAGE: "release-v5.5", TARGET: "esp32c6",  BUS: "CONFIG_ESP_HOSTED_CP_RPC_CODEC_NANOPB=y" }  # nanopb RPC V2 codec
   script:
     - if ! bash tools/ci/decide_build.sh cp; then echo ">>> cp not affected by this change — skipping"; exit 0; fi
     - eh_setup
