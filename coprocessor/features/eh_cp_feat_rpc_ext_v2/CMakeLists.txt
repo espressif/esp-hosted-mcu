@@ -8,6 +8,7 @@ set(srcs
     src/eh_cp_feat_rpc_ext_v2.c
     src/eh_cp_feat_rpc_ext_v2_event_handler.c
     src/eh_cp_feat_rpc_ext_v2_hooks.c
+    src/eh_cp_feat_rpc_ext_v2_pbc_msg.c
     src/eh_cp_feat_rpc_ext_v2_dispatcher_evt.c
     src/eh_cp_feat_rpc_ext_v2_handler_evt.c
     src/eh_cp_feat_rpc_ext_v2_dispatcher_req.c

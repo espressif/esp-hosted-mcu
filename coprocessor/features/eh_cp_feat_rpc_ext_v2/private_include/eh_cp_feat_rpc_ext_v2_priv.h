@@ -29,6 +29,7 @@
 #include "eh_cp_feat_rpc_ext_v2.h"
 #include "eh_cp_event.h"
 #include "eh_cp_feat_rpc_ext_v2_pbuf.h"
+#include "eh_cp_feat_rpc_ext_v2_pbc_msg.h"
 #include "eh_cp_feat_rpc_ext_v2_bitmasks.h"
 //#include "eh_cp_ext_err_code_rpc.h"
 #include "eh_log.h"
@@ -43,6 +44,14 @@ extern "C" {
 
 /* Constants */
 #define BSSID_BYTES_SIZE       6
+
+/* CustomRpc event data passed to eh_cp_rpc_send_event(): the payload is
+ * borrowed and encoded before the call returns, so it is never copied. */
+typedef struct {
+	uint32_t msg_id;
+	const uint8_t *data;
+	size_t len;
+} eh_cp_custom_evt_t;
 
 /* MCU component internal state variables - WiFi related */
 

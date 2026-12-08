@@ -46,24 +46,14 @@ static const char *TAG = "ehcp_mcu_core";
 static bool g_mcu_rpc_registered = false;
 
 #if EH_CP_FEAT_PEER_DATA_READY
-/* peer_data → RPC: pack [msg_id(4)][data] and emit RPC_ID__Event_CustomRpc. */
+/* peer_data → RPC: emit the CustomRpc event. eh_cp_rpc_send_event() encodes
+ * synchronously, so data only has to live until it returns. */
 static esp_err_t peer_data_rpc_send(uint32_t msg_id,
         const uint8_t *data, size_t len)
 {
-    size_t total = sizeof(msg_id) + len;
-    uint8_t *buf = malloc(total);
-    if (!buf) {
-        ESP_LOGE(TAG, "peer_data_rpc_send: malloc(%u) failed", (unsigned int)total);
-        return ESP_ERR_NO_MEM;
-    }
-    memcpy(buf, &msg_id, sizeof(msg_id));
-    if (len > 0) {
-        memcpy(buf + sizeof(msg_id), data, len);
-    }
-    esp_err_t r = eh_cp_rpc_send_event(
-                    RPC_ID__Event_CustomRpc, buf, (uint16_t)total);
-    free(buf);
-    return r;
+    const eh_cp_custom_evt_t e = { .msg_id = msg_id, .data = data, .len = len };
+
+    return eh_cp_rpc_send_event(RPC_ID__Event_CustomRpc, &e, sizeof(e));
 }
 #endif /* EH_CP_FEAT_PEER_DATA_READY */
 

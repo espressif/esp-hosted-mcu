@@ -480,17 +480,7 @@ esp_err_t rpc_evt_context(Rpc *ntfy, const uint8_t *data, size_t len)
             rpc__event__context__init);
 
     ntfy_payload->type = type;
-    len -= sizeof(type);
-    if (len) {
-        ntfy_payload->data.data = (uint8_t *)malloc(len);
-        if (!ntfy_payload->data.data) {
-            ntfy_payload->resp = FAILURE;
-            return ESP_OK;
-        }
-        memcpy(ntfy_payload->data.data, data + sizeof(type), len);
-        ntfy_payload->data.len = len;
-    }
-    return ESP_OK;
+    return eh_cp_pbc_set_buf(ntfy, &ntfy_payload->data, data + sizeof(type), len - sizeof(type));
 }
 
 esp_err_t rpc_evt_Event_DhcpDnsStatus(Rpc *ntfy,
@@ -543,10 +533,8 @@ esp_err_t rpc_evt_wifi_dpp_uri_ready(Rpc *ntfy,
 			RpcEventWifiDppUriReady, event_wifi_dpp_uri_ready,
 			rpc__event__wifi_dpp_uri_ready__init);
 
-	NTFY_COPY_BYTES(ntfy_payload->qrcode, uri->uri, uri_len);
-
 	ntfy_payload->resp = SUCCESS;
-	return ESP_OK;
+	return eh_cp_pbc_set_buf(ntfy, &ntfy_payload->qrcode, uri->uri, uri_len);
 }
 
 esp_err_t rpc_evt_wifi_dpp_cfg_recvd(Rpc *ntfy,
@@ -596,42 +584,25 @@ esp_err_t rpc_evt_wifi_dpp_fail(Rpc *ntfy,
 
 esp_err_t rpc_evt_custom_rpc(Rpc *ntfy, const uint8_t *data, size_t len)
 {
-    /* data is packed by peer_data_rpc_send (in rpc_mcu) as:
-     *   [msg_id (4 bytes LE)][user payload ...]
-     * len is the total byte count of that buffer.
-     */
-    if (!data || len < sizeof(uint32_t)) {
+    eh_cp_custom_evt_t e;
+
+    /* data is the eh_cp_custom_evt_t built by peer_data_rpc_send */
+    if (!data || len != sizeof(e)) {
         ESP_LOGE(TAG, "Custom RPC event: invalid data (len=%u)", (unsigned int)len);
         return ESP_FAIL;
     }
-
-    uint32_t custom_event_id;
-    memcpy(&custom_event_id, data, sizeof(uint32_t));
-    const uint8_t *payload      = data + sizeof(uint32_t);
-    size_t         payload_len  = len - sizeof(uint32_t);
+    memcpy(&e, data, sizeof(e));
+    const uint8_t *payload      = e.data;
+    size_t         payload_len  = e.len;
+    uint32_t custom_event_id    = e.msg_id;
 
     NTFY_TEMPLATE(RPC_ID__Event_CustomRpc,
             RpcEventCustomRpc, event_custom_rpc,
             rpc__event__custom_rpc__init);
 
     ntfy_payload->custom_event_id = custom_event_id;
-
-    if (payload_len > 0) {
-        ntfy_payload->data.data = (uint8_t *)malloc(payload_len);
-        if (!ntfy_payload->data.data) {
-            ESP_LOGE(TAG, "Failed to allocate %u bytes for custom RPC event", (unsigned int)payload_len);
-            ntfy_payload->resp = FAILURE;
-            return ESP_OK;
-        }
-        memcpy(ntfy_payload->data.data, payload, payload_len);
-        ntfy_payload->data.len = payload_len;
-    } else {
-        ntfy_payload->data.data = NULL;
-        ntfy_payload->data.len  = 0;
-    }
-
     ntfy_payload->resp = SUCCESS;
-    return ESP_OK;
+    return eh_cp_pbc_set_buf(ntfy, &ntfy_payload->data, payload, payload_len);
 }
 
 #if EH_CP_FEAT_DEBUG_MEM_MONITOR_READY
