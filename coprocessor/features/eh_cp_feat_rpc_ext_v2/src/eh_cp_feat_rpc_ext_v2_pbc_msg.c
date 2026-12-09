@@ -42,7 +42,7 @@ esp_err_t eh_cp_pbc_set_buf(Rpc *msg, ProtobufCBinaryData *field, const void *pt
         return ESP_ERR_NO_MEM;
     }
     m->borrowed[m->n_borrowed++] = field;
-    field->data = (uint8_t *)ptr;
+    field->data = (uint8_t *)(uintptr_t)ptr;
     field->len = len;
     return ESP_OK;
 }
