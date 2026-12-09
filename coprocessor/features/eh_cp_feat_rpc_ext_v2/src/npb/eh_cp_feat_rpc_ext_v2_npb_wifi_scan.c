@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <stdint.h>
 #include <string.h>
 #include <stdlib.h>
 #include "esp_log.h"
@@ -81,7 +82,7 @@ esp_err_t eh_cp_npb_req_wifi_scan_start(npb_Rpc *req, npb_Rpc *resp)
 			conf.ssid = ssid;
 		}
 		if (c->bssid.size == sizeof(c->bssid.bytes)) {
-			conf.bssid = (uint8_t *)c->bssid.bytes;
+			conf.bssid = (uint8_t *)(uintptr_t)c->bssid.bytes;
 		}
 		EH_ASSIGN_NARROW(conf.channel, c->channel);
 		conf.show_hidden = c->show_hidden;
