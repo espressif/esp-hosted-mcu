@@ -1,5 +1,5 @@
 # Off-target ownership test of the CP protobuf-c message helper
-# (eh_cp_feat_rpc_ext_v2_pbc_msg.c). AddressSanitizer flags a free of a
+# (src/pbc/pbc_buf.c). AddressSanitizer flags a free of a
 # borrowed field; on Linux it also reports owned memory that is not freed.
 #
 #   cmake -S tests/unit/eh_cp_pbc_msg -B build_unit_pbc_msg && cmake --build build_unit_pbc_msg && ctest --test-dir build_unit_pbc_msg
@@ -16,7 +16,7 @@ enable_testing()
 
 add_executable(test_eh_cp_pbc_msg
     test_eh_cp_pbc_msg.c
-    ${EXT_V2}/src/eh_cp_feat_rpc_ext_v2_pbc_msg.c
+    ${EXT_V2}/src/pbc/pbc_buf.c
     ${REPO}/common/serializers/eh_proto_v2/src/gen_v2.c
     ${PBC}/protobuf-c/protobuf-c.c
 )
@@ -26,7 +26,7 @@ target_include_directories(test_eh_cp_pbc_msg PRIVATE
     ${REPO}/common/serializers/eh_proto_v2/include
     ${PBC}
 )
-set_source_files_properties(test_eh_cp_pbc_msg.c ${EXT_V2}/src/eh_cp_feat_rpc_ext_v2_pbc_msg.c
+set_source_files_properties(test_eh_cp_pbc_msg.c ${EXT_V2}/src/pbc/pbc_buf.c
     PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror")
 
 include(CheckCCompilerFlag)

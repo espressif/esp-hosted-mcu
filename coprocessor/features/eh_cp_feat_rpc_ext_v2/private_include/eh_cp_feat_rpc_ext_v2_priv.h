@@ -281,14 +281,7 @@ static inline bool eh_cp_dup_str_bounded(ProtobufCBinaryData *dest,
       return ESP_OK;                                                             \
     }
 
-/* protobuf-c request and event preparation (eh_cp_feat_rpc_ext_v2_hooks.c);
- * the RPC core encodes the prepared message into its frame. */
-esp_err_t mcu_rpc_req_prep(void *ctx, uint32_t msg_id, const uint8_t *inbuf,
-    uint16_t inlen, eh_cp_rpc_out_t *out);
-esp_err_t mcu_rpc_evt_prep(void *ctx, uint32_t event_id, const void *data,
-    uint16_t len, eh_cp_rpc_out_t *out);
-
-/* Internal functions - these exist in eh_cp_feat_rpc_ext_v2_rpc_dispatcher_*.c */
+/* protobuf-c dispatchers */
 esp_err_t eh_cp_feat_rpc_ext_v2_rpc_evt_dispatcher(Rpc *ntfy, void *priv_data, const uint8_t *inbuf, size_t inlen);
 esp_err_t eh_cp_feat_rpc_ext_v2_rpc_req_dispatcher(Rpc *req, Rpc *resp, void *priv_data);
 
@@ -315,7 +308,7 @@ esp_err_t req_app_get_desc(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_custom_rpc_handler(Rpc *req, Rpc *resp, void *priv_data);
 #endif
 
-/* WiFi RPC Request Handlers - Core Functions (exist in eh_cp_feat_rpc_ext_v2_rpc_handler_req_wifi.c) */
+/* Wi-Fi request handlers */
 esp_err_t req_wifi_get_mac(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_wifi_set_mac(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_wifi_get_mode(Rpc *req, Rpc *resp, void *priv_data);
