@@ -286,10 +286,10 @@ esp_err_t eh_cp_feat_rpc_ext_v2_rpc_evt_dispatcher(Rpc *ntfy, void *priv_data, c
 esp_err_t eh_cp_feat_rpc_ext_v2_rpc_req_dispatcher(Rpc *req, Rpc *resp, void *priv_data);
 
 /* System RPC Request Handlers - these exist in eh_cp_feat_rpc_ext_v2_rpc_handler_req_system.c */
-esp_err_t req_ota_begin_handler(Rpc *req, Rpc *resp, void *priv_data);
-esp_err_t req_ota_write_handler(Rpc *req, Rpc *resp, void *priv_data);
-esp_err_t req_ota_end_handler(Rpc *req, Rpc *resp, void *priv_data);
-esp_err_t req_ota_activate_handler(Rpc *req, Rpc *resp, void *priv_data);
+esp_err_t req_ota_begin(Rpc *req, Rpc *resp, void *priv_data);
+esp_err_t req_ota_write(Rpc *req, Rpc *resp, void *priv_data);
+esp_err_t req_ota_end(Rpc *req, Rpc *resp, void *priv_data);
+esp_err_t req_ota_activate(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_config_heartbeat(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_get_coprocessor_fw_version(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_iface_mac_addr_set_get(Rpc *req, Rpc *resp, void *priv_data);
@@ -305,7 +305,7 @@ esp_err_t req_bt_get_tx_power(Rpc *req, Rpc *resp, void *priv_data);
 #endif
 esp_err_t req_app_get_desc(Rpc *req, Rpc *resp, void *priv_data);
 #if EH_CP_FEAT_PEER_DATA_READY
-esp_err_t req_custom_rpc_handler(Rpc *req, Rpc *resp, void *priv_data);
+esp_err_t req_custom_rpc(Rpc *req, Rpc *resp, void *priv_data);
 #endif
 
 /* Wi-Fi request handlers */
@@ -413,7 +413,7 @@ esp_err_t req_mem_monitor(Rpc *req, Rpc *resp, void *priv_data);
 /* GPIO Expander RPC Request Handlers */
 #if EH_CP_FEAT_GPIO_EXP_READY
 esp_err_t req_gpio_config(Rpc *req, Rpc *resp, void *priv_data);
-esp_err_t req_gpio_reset(Rpc *req, Rpc *resp, void *priv_data);
+esp_err_t req_gpio_reset_pin(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_gpio_set_level(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_gpio_get_level(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_gpio_set_direction(Rpc *req, Rpc *resp, void *priv_data);

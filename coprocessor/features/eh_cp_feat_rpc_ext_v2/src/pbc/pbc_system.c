@@ -44,7 +44,7 @@ _Static_assert(EH_CP_FEATURE_BLUETOOTH == RPC_FEATURE__Feature_Bluetooth &&
 #define IFACE_MAC_SIZE              8 // 6 for MAC-48, 8 for EIU-64, 2 for EFUSE_EXT
 
 /* OTA state lives in the shared ops (eh_cp_feat_rpc_ext_v2_sys.h). */
-esp_err_t req_ota_begin_handler(Rpc *req, Rpc *resp, void *priv_data)
+esp_err_t req_ota_begin(Rpc *req, Rpc *resp, void *priv_data)
 {
 	RPC_TEMPLATE_SIMPLE(RpcRespOTABegin, resp_ota_begin,
 			RpcReqOTABegin, req_ota_begin,
@@ -53,7 +53,7 @@ esp_err_t req_ota_begin_handler(Rpc *req, Rpc *resp, void *priv_data)
 	return ESP_OK;
 }
 
-esp_err_t req_ota_write_handler(Rpc *req, Rpc *resp, void *priv_data)
+esp_err_t req_ota_write(Rpc *req, Rpc *resp, void *priv_data)
 {
 	RPC_TEMPLATE(RpcRespOTAWrite, resp_ota_write,
 			RpcReqOTAWrite, req_ota_write,
@@ -62,7 +62,7 @@ esp_err_t req_ota_write_handler(Rpc *req, Rpc *resp, void *priv_data)
 	return ESP_OK;
 }
 
-esp_err_t req_ota_end_handler(Rpc *req, Rpc *resp, void *priv_data)
+esp_err_t req_ota_end(Rpc *req, Rpc *resp, void *priv_data)
 {
 	RPC_TEMPLATE_SIMPLE(RpcRespOTAEnd, resp_ota_end,
 			RpcReqOTAEnd, req_ota_end,
@@ -71,7 +71,7 @@ esp_err_t req_ota_end_handler(Rpc *req, Rpc *resp, void *priv_data)
 	return ESP_OK;
 }
 
-esp_err_t req_ota_activate_handler(Rpc *req, Rpc *resp, void *priv_data)
+esp_err_t req_ota_activate(Rpc *req, Rpc *resp, void *priv_data)
 {
 	RPC_TEMPLATE_SIMPLE(RpcRespOTAActivate, resp_ota_activate,
 			RpcReqOTAActivate, req_ota_activate,

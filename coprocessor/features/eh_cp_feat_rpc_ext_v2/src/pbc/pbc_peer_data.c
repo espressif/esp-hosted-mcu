@@ -17,7 +17,7 @@
 #if EH_CP_FEAT_PEER_DATA_READY
 static const char *TAG = "ehcp_mcu_peer_data_req";
 
-esp_err_t req_custom_rpc_handler(Rpc *req, Rpc *resp, void *priv_data)
+esp_err_t req_custom_rpc(Rpc *req, Rpc *resp, void *priv_data)
 {
 	(void)priv_data;
 	if (!req->req_custom_rpc) {

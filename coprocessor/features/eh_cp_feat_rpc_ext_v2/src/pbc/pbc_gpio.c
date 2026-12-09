@@ -58,14 +58,14 @@ esp_err_t req_gpio_config(Rpc *req, Rpc *resp, void *priv_data)
     return ESP_OK;
 }
 
-esp_err_t req_gpio_reset(Rpc *req, Rpc *resp, void *priv_data)
+esp_err_t req_gpio_reset_pin(Rpc *req, Rpc *resp, void *priv_data)
 {
     RPC_TEMPLATE(RpcRespGpioResetPin, resp_gpio_reset,
             RpcReqGpioResetPin, req_gpio_reset_pin,
             rpc__resp__gpio_reset_pin__init);
 
     gpio_num_t gpio_num = req_payload->gpio_num;
-    ESP_LOGD(TAG, "RPC req_gpio_reset: gpio=%d", (int)gpio_num);
+    ESP_LOGD(TAG, "RPC req_gpio_reset_pin: gpio=%d", (int)gpio_num);
     if (!eh_cp_transport_gpio_pin_guard_is_eligible(gpio_num)) {
         resp_payload->resp = ESP_ERR_INVALID_ARG;
         return ESP_OK;
