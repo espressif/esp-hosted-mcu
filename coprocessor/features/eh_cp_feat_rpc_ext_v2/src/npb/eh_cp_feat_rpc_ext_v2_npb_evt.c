@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <stddef.h>
 #include <string.h>
 #include "esp_log.h"
 #include "esp_wifi.h"
@@ -308,10 +309,11 @@ esp_err_t eh_cp_npb_evt_dpp_uri_ready(npb_Rpc *ntfy, const uint8_t *data, size_t
 {
 	wifi_event_dpp_uri_ready_t e;
 
-	if (!evt_copy(&e, sizeof(e), data, len)) {
+	if (!evt_copy(&e, sizeof(e), data, len) || e.uri_data_len > len - sizeof(e)) {
 		return ESP_FAIL;
 	}
-	eh_cp_npb_set_buf(&ntfy->event_wifi_dpp_uri_ready.qrcode, &bufs[0], e.uri, e.uri_data_len);
+	eh_cp_npb_set_buf(&ntfy->event_wifi_dpp_uri_ready.qrcode, &bufs[0],
+	                  data + offsetof(wifi_event_dpp_uri_ready_t, uri), e.uri_data_len);
 	return ESP_OK;
 }
 
