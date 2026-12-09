@@ -322,7 +322,7 @@ esp_err_t eh_cp_npb_req_phy_bt_tx_tone(npb_Rpc *req, npb_Rpc *resp);
 #endif
 
 /* wifi_sta_config fill shared by get_config and the DPP event. */
-void eh_cp_npb_fill_sta_cfg(npb_wifi_sta_config *c, const wifi_sta_config_t *a);
+void eh_cp_npb_fill_sta_cfg(npb_wifi_sta_config *c, const wifi_sta_config_t *a, bool with_reserved);
 #if EH_CP_WIFI_DUALBAND
 esp_err_t eh_cp_npb_req_wifi_set_protocols(npb_Rpc *req, npb_Rpc *resp);
 esp_err_t eh_cp_npb_req_wifi_get_protocols(npb_Rpc *req, npb_Rpc *resp);

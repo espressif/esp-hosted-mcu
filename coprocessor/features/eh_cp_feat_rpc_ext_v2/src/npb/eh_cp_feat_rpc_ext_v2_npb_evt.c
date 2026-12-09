@@ -329,7 +329,7 @@ esp_err_t eh_cp_npb_evt_dpp_cfg_recvd(npb_Rpc *ntfy, const uint8_t *data, size_t
 
 	out->has_cfg = true;
 	out->cfg.which_u = npb_wifi_config_sta_tag;
-	eh_cp_npb_fill_sta_cfg(&out->cfg.u.sta, &e.wifi_cfg.sta);
+	eh_cp_npb_fill_sta_cfg(&out->cfg.u.sta, &e.wifi_cfg.sta, false);
 	return ESP_OK;
 }
 

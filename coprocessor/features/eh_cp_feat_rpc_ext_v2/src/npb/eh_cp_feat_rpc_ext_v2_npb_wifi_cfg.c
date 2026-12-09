@@ -35,7 +35,7 @@ static void req_copy(void *dst, size_t dst_size, const pb_byte_t *src, pb_size_t
 	memcpy(dst, src, size < dst_size ? size : dst_size);
 }
 
-void eh_cp_npb_fill_sta_cfg(npb_wifi_sta_config *c, const wifi_sta_config_t *a)
+void eh_cp_npb_fill_sta_cfg(npb_wifi_sta_config *c, const wifi_sta_config_t *a, bool with_reserved)
 {
 	c->ssid.size = str_size(a->ssid, sizeof(a->ssid));
 	memcpy(c->ssid.bytes, a->ssid, c->ssid.size);
@@ -57,11 +57,11 @@ void eh_cp_npb_fill_sta_cfg(npb_wifi_sta_config *c, const wifi_sta_config_t *a)
 	c->has_pmf_cfg = true;
 	c->pmf_cfg.capable = a->pmf_cfg.capable;
 	c->pmf_cfg.required = a->pmf_cfg.required;
-	c->bitmask = eh_cp_wifi_sta_cfg_bitmask(a);
+	c->bitmask = eh_cp_wifi_sta_cfg_bitmask(a, with_reserved);
 	c->sae_pwe_h2e = a->sae_pwe_h2e;
 	c->sae_pk_mode = a->sae_pk_mode;
 	c->failure_retry_cnt = a->failure_retry_cnt;
-	c->he_bitmask = eh_cp_wifi_sta_cfg_he_bitmask(a);
+	c->he_bitmask = eh_cp_wifi_sta_cfg_he_bitmask(a, with_reserved);
 }
 
 esp_err_t eh_cp_npb_req_wifi_init(npb_Rpc *req, npb_Rpc *resp)
@@ -273,7 +273,7 @@ esp_err_t eh_cp_npb_req_wifi_get_config(npb_Rpc *req, npb_Rpc *resp)
 	out->has_cfg = true;
 	if (out->iface == WIFI_IF_STA) {
 		out->cfg.which_u = npb_wifi_config_sta_tag;
-		eh_cp_npb_fill_sta_cfg(&out->cfg.u.sta, &cfg.sta);
+		eh_cp_npb_fill_sta_cfg(&out->cfg.u.sta, &cfg.sta, true);
 	} else {
 		out->cfg.which_u = npb_wifi_config_ap_tag;
 		fill_ap_cfg(&out->cfg.u.ap, &cfg.ap);

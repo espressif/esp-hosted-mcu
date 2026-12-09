@@ -22,7 +22,7 @@ int eh_cp_wifi_set_mode_check(wifi_mode_t mode)
 	return 0;
 }
 
-uint32_t eh_cp_wifi_sta_cfg_bitmask(const wifi_sta_config_t *sta)
+uint32_t eh_cp_wifi_sta_cfg_bitmask(const wifi_sta_config_t *sta, bool with_reserved)
 {
 	uint32_t m = 0;
 
@@ -42,10 +42,17 @@ uint32_t eh_cp_wifi_sta_cfg_bitmask(const wifi_sta_config_t *sta)
 	if (sta->disable_wpa3_compatible_mode)
 		EH_CP_SET_BIT(WIFI_STA_CONFIG_1_disable_wpa3_compat, m);
 #endif
+	if (with_reserved) {
+#if EH_CP_WIFI_NEW_RESERVED_FIELDS
+		WIFI_STA_CONFIG_1_SET_RESERVED_VAL(sta->reserved1, m);
+#else
+		WIFI_STA_CONFIG_1_SET_RESERVED_VAL(sta->reserved, m);
+#endif
+	}
 	return m;
 }
 
-uint32_t eh_cp_wifi_sta_cfg_he_bitmask(const wifi_sta_config_t *sta)
+uint32_t eh_cp_wifi_sta_cfg_he_bitmask(const wifi_sta_config_t *sta, bool with_reserved)
 {
 	uint32_t m = 0;
 
@@ -78,6 +85,13 @@ uint32_t eh_cp_wifi_sta_cfg_he_bitmask(const wifi_sta_config_t *sta)
 	if (sta->max_bandwidth_negotiation_enabled_5g)
 		EH_CP_SET_BIT(WIFI_STA_CONFIG_2_max_bandwidth_negotiation_enabled_5g_BIT, m);
 #endif
+	if (with_reserved) {
+#if EH_CP_WIFI_NEW_RESERVED_FIELDS
+		WIFI_STA_CONFIG_2_SET_RESERVED_VAL(sta->reserved2, m);
+#else
+		WIFI_STA_CONFIG_2_SET_RESERVED_VAL(sta->he_reserved, m);
+#endif
+	}
 	return m;
 }
 

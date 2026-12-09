@@ -115,13 +115,13 @@ esp_err_t copy_wifi_sta_cfg_to_rpc_struct(void *payload, rpc_payload_type_t type
 	p_c_sta->pmf_cfg->capable = p_a_sta->pmf_cfg.capable;
 	p_c_sta->pmf_cfg->required = p_a_sta->pmf_cfg.required;
 
-	p_c_sta->bitmask = eh_cp_wifi_sta_cfg_bitmask(p_a_sta);
+	p_c_sta->bitmask = eh_cp_wifi_sta_cfg_bitmask(p_a_sta, false);
 
 	p_c_sta->sae_pwe_h2e = p_a_sta->sae_pwe_h2e;
 	p_c_sta->sae_pk_mode = p_a_sta->sae_pk_mode;
 	p_c_sta->failure_retry_cnt = p_a_sta->failure_retry_cnt;
 
-	p_c_sta->he_bitmask = eh_cp_wifi_sta_cfg_he_bitmask(p_a_sta);
+	p_c_sta->he_bitmask = eh_cp_wifi_sta_cfg_he_bitmask(p_a_sta, false);
 
 err:
 	return ESP_OK;

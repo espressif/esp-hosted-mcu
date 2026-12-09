@@ -9,6 +9,7 @@
 #ifndef EH_CP_FEAT_RPC_EXT_V2_WIFI_CFG_H
 #define EH_CP_FEAT_RPC_EXT_V2_WIFI_CFG_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include "esp_wifi.h"
 #include "eh_cp_master_config.h"
@@ -21,10 +22,10 @@ extern "C" {
 int eh_cp_wifi_set_mode_check(wifi_mode_t mode);
 
 /* wifi_sta_config.bitmask: rm/btm/mbo/ft/owe/... flags and reserved bits. */
-uint32_t eh_cp_wifi_sta_cfg_bitmask(const wifi_sta_config_t *sta);
+uint32_t eh_cp_wifi_sta_cfg_bitmask(const wifi_sta_config_t *sta, bool with_reserved);
 
 /* wifi_sta_config.he_bitmask: HE/VHT flags, DCM fields and reserved bits. */
-uint32_t eh_cp_wifi_sta_cfg_he_bitmask(const wifi_sta_config_t *sta);
+uint32_t eh_cp_wifi_sta_cfg_he_bitmask(const wifi_sta_config_t *sta, bool with_reserved);
 
 /* The two above leave the reserved bits out, as the event path always did.
  * The two below set the flag fields from the host bitmasks, reserved bits
