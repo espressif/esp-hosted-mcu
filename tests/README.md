@@ -50,6 +50,7 @@ What each test proves: [SCENARIOS.md](SCENARIOS.md).
 | `python3 tools/eh.py test emu-mcu --manual` | also the `manual` tests |
 | `cmake -S tests/unit/eh_frame -B build_unit && cmake --build build_unit && ctest --test-dir build_unit` | the `eh_frame` wire-format unit test, on the build machine |
 | `cmake -S tests/unit/eh_cp_pbc_msg -B build_unit_pbc_msg && cmake --build build_unit_pbc_msg && ctest --test-dir build_unit_pbc_msg` | the CP protobuf-c message ownership test (borrowed fields never freed), on the build machine |
+| `cmake -S tests/unit/eh_cp_npb_evt -B build_unit_npb_evt && cmake --build build_unit_npb_evt && ctest --test-dir build_unit_npb_evt` | the CP nanopb DPP URI event, encoded by nanopb and decoded by protobuf-c as on the host, on the build machine |
 | `python3 -m pytest tests/unit/bt_tx_power --confcutdir=tests/unit/bt_tx_power` | the BLE TX power level tables against the IDF headers (`$EH_UNIT_IDF_PATH`, else `.deps/esp-idf`, else `$IDF_PATH`), on the build machine |
 | `cmake -S tests/unit/eh_host_app_desc -B build_unit_app_desc && cmake --build build_unit_app_desc && ctest --test-dir build_unit_app_desc` | the host `AppGetDesc` response parser unit test, on the build machine |
 
