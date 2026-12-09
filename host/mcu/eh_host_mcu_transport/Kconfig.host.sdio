@@ -41,7 +41,7 @@ if ESP_HOSTED_HOST_TRANSPORT_BUS_SDIO
 	config ESP_HOSTED_HOST_SDIO_CLK_KHZ
 		int "SDIO clock (kHz)"
 		default 40000
-		range 400 40000 if IDF_TARGET_ESP32
+		range 400 40000 if IDF_TARGET_ESP32 || IDF_TARGET_ESP32P4 || IDF_TARGET_ESP32S3 || IDF_TARGET_ESP32S31
 		range 400 50000
 		help
 		  Initial SDIO bus clock after negotiation.  Raise toward
