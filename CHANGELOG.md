@@ -1,5 +1,6 @@
 # Unreleased - Main Branch
 
+- sdmmc host: added information output to show the actual SDMMC Host clock frequency in use, fixed max SDMMC clock to 40 MHz for ESP32-P4
 - slave: fix -Werror=stringop-overread when copying or inspecting Wi-Fi SSID and password fields by replacing unbounded strlen with strnlen (and %s with %.*s) to honor ESP-IDF's nonstring attribute.
 - switched to single SPI-Full Duplex queue for Tx and Rx on ESP32-C2 to reduce memory pressure
 - added documentation on how to enable Bluetooth and Wi-Fi on ESP32-C2
