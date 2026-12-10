@@ -48,13 +48,13 @@ esp_err_t eh_cp_npb_req_supp_dpp_deinit(npb_Rpc *req, npb_Rpc *resp)
 	return ESP_OK;
 }
 
-/* NUL-terminated copy, or NULL for an absent field (or when copying fails,
- * which *nomem reports). */
+/* NUL-terminated copy, or NULL for an absent or empty field (IDF fails on an
+ * empty key) or when copying fails, which *nomem reports. */
 static char *dup_cstr(const pb_bytes_array_t *a, bool *nomem)
 {
 	char *s;
 
-	if (!a || !a->size) {
+	if (!a || !a->size || a->bytes[0] == '\0') {
 		return NULL;
 	}
 	s = calloc(1, a->size + 1);
