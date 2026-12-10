@@ -32,7 +32,7 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.esp32c5.csv"
 
 # 5. Mempool
 #------------
-CONFIG_ESP_CACHE_MALLOC=y
+CONFIG_ESP_HOSTED_USE_MEMPOOL=y
 
 
 # 6 Network split

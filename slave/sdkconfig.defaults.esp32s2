@@ -9,7 +9,7 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.esp32s2.csv"
 
 # 3. Mempool
 #------------
-CONFIG_ESP_CACHE_MALLOC=y
+CONFIG_ESP_HOSTED_USE_MEMPOOL=y
 
 # 4. Wifi config
 #----------------
