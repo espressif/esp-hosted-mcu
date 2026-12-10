@@ -11,7 +11,6 @@
 #include "eh_cp_feat_rpc_ext_v2_sys.h"
 #include "eh_cp_feat_rf_cert.h"
 #include "esp_phy_cert_test.h"
-#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #endif
@@ -19,8 +18,6 @@
 
 #if EH_CP_FEAT_RPC_EXT_V2_READY
 #if EH_CP_FEAT_RF_CERT_READY
-static const char *TAG = "rpc_rf_cert";
-
 /* esp_phy_wifi_tx/rx and esp_phy_ble_tx/rx do not return while a test runs, and
  * a packet count of 0 means never.  On the RPC dispatcher that would deadlock
  * it and the stop command could never arrive, so each gets its own task —
@@ -35,9 +32,7 @@ esp_err_t req_phy_get_rx_result(Rpc *req, Rpc *resp, void *priv_data)
 {
 	eh_cp_rf_rx_result_t r = {0};
 
-	RPC_TEMPLATE_SIMPLE(RpcRespPhyGetRxResult, resp_phy_get_rx_result,
-			RpcReqPhyGetRxResult, req_phy_get_rx_result,
-			rpc__resp__phy_get_rx_result__init);
+	RpcRespPhyGetRxResult *resp_payload = resp->resp_phy_get_rx_result;
 	resp_payload->resp = eh_cp_rf_get_rx_result(&r);
 	if (!resp_payload->resp) {
 		resp_payload->rx_correct_count = r.correct;
@@ -50,9 +45,8 @@ esp_err_t req_phy_get_rx_result(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_phy_cmd_stop(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespPhyCmdStop, resp_phy_cmd_stop,
-			RpcReqPhyCmdStop, req_phy_cmd_stop,
-			rpc__resp__phy_cmd_stop__init);
+	RpcReqPhyCmdStop *req_payload = req->req_phy_cmd_stop;
+	RpcRespPhyCmdStop *resp_payload = resp->resp_phy_cmd_stop;
 	resp_payload->resp = eh_cp_rf_cmd_stop(req_payload->value);
 	return ESP_OK;
 }
@@ -60,9 +54,8 @@ esp_err_t req_phy_cmd_stop(Rpc *req, Rpc *resp, void *priv_data)
 #if EH_CP_FEAT_RF_CERT_WIFI
 esp_err_t req_phy_wifi_tx(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespPhyWifiTx, resp_phy_wifi_tx,
-			RpcReqPhyWifiTx, req_phy_wifi_tx,
-			rpc__resp__phy_wifi_tx__init);
+	RpcReqPhyWifiTx *req_payload = req->req_phy_wifi_tx;
+	RpcRespPhyWifiTx *resp_payload = resp->resp_phy_wifi_tx;
 	resp_payload->resp = eh_cp_rf_wifi_tx(req_payload->chan, req_payload->rate,
 			req_payload->backoff, req_payload->length_byte,
 			req_payload->packet_delay, req_payload->packet_num);
@@ -71,18 +64,16 @@ esp_err_t req_phy_wifi_tx(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_phy_wifi_rx(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespPhyWifiRx, resp_phy_wifi_rx,
-			RpcReqPhyWifiRx, req_phy_wifi_rx,
-			rpc__resp__phy_wifi_rx__init);
+	RpcReqPhyWifiRx *req_payload = req->req_phy_wifi_rx;
+	RpcRespPhyWifiRx *resp_payload = resp->resp_phy_wifi_rx;
 	resp_payload->resp = eh_cp_rf_wifi_rx(req_payload->chan, req_payload->rate);
 	return ESP_OK;
 }
 
 esp_err_t req_phy_wifi_tx_tone(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespPhyWifiTxTone, resp_phy_wifi_tx_tone,
-			RpcReqPhyWifiTxTone, req_phy_wifi_tx_tone,
-			rpc__resp__phy_wifi_tx_tone__init);
+	RpcReqPhyWifiTxTone *req_payload = req->req_phy_wifi_tx_tone;
+	RpcRespPhyWifiTxTone *resp_payload = resp->resp_phy_wifi_tx_tone;
 	resp_payload->resp = eh_cp_rf_wifi_tx_tone(req_payload->start, req_payload->chan,
 			req_payload->backoff);
 	return ESP_OK;
@@ -90,18 +81,16 @@ esp_err_t req_phy_wifi_tx_tone(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_phy_tx_contin_en(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespPhyTxContinEn, resp_phy_tx_contin_en,
-			RpcReqPhyTxContinEn, req_phy_tx_contin_en,
-			rpc__resp__phy_tx_contin_en__init);
+	RpcReqPhyTxContinEn *req_payload = req->req_phy_tx_contin_en;
+	RpcRespPhyTxContinEn *resp_payload = resp->resp_phy_tx_contin_en;
 	resp_payload->resp = eh_cp_rf_tx_contin_en(req_payload->contin_en);
 	return ESP_OK;
 }
 
 esp_err_t req_phy_cbw40m_en(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespPhyCbw40mEn, resp_phy_cbw40m_en,
-			RpcReqPhyCbw40mEn, req_phy_cbw40m_en,
-			rpc__resp__phy_cbw40m_en__init);
+	RpcReqPhyCbw40mEn *req_payload = req->req_phy_cbw40m_en;
+	RpcRespPhyCbw40mEn *resp_payload = resp->resp_phy_cbw40m_en;
 	resp_payload->resp = eh_cp_rf_cbw40m_en(req_payload->en);
 	return ESP_OK;
 }
@@ -109,9 +98,8 @@ esp_err_t req_phy_cbw40m_en(Rpc *req, Rpc *resp, void *priv_data)
 #if EH_CP_FEAT_RF_CERT_HE
 esp_err_t req_phy_wifi_11ax_tx_set(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespPhyWifi11axTxSet, resp_phy_wifi_11ax_tx_set,
-			RpcReqPhyWifi11axTxSet, req_phy_wifi_11ax_tx_set,
-			rpc__resp__phy_wifi11ax_tx_set__init);
+	RpcReqPhyWifi11axTxSet *req_payload = req->req_phy_wifi_11ax_tx_set;
+	RpcRespPhyWifi11axTxSet *resp_payload = resp->resp_phy_wifi_11ax_tx_set;
 	resp_payload->resp = eh_cp_rf_wifi_11ax_tx_set(req_payload->he_format, req_payload->pe,
 			req_payload->giltf_num, req_payload->ru_index);
 	return ESP_OK;
@@ -122,9 +110,8 @@ esp_err_t req_phy_wifi_11ax_tx_set(Rpc *req, Rpc *resp, void *priv_data)
 #if EH_CP_FEAT_RF_CERT_BLE
 esp_err_t req_phy_ble_tx(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespPhyBleTx, resp_phy_ble_tx,
-			RpcReqPhyBleTx, req_phy_ble_tx,
-			rpc__resp__phy_ble_tx__init);
+	RpcReqPhyBleTx *req_payload = req->req_phy_ble_tx;
+	RpcRespPhyBleTx *resp_payload = resp->resp_phy_ble_tx;
 	resp_payload->resp = eh_cp_rf_ble_tx(req_payload->txpwr, req_payload->chan,
 			req_payload->len, req_payload->data_type, req_payload->syncw,
 			req_payload->rate, req_payload->tx_num);
@@ -133,9 +120,8 @@ esp_err_t req_phy_ble_tx(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_phy_ble_rx(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespPhyBleRx, resp_phy_ble_rx,
-			RpcReqPhyBleRx, req_phy_ble_rx,
-			rpc__resp__phy_ble_rx__init);
+	RpcReqPhyBleRx *req_payload = req->req_phy_ble_rx;
+	RpcRespPhyBleRx *resp_payload = resp->resp_phy_ble_rx;
 	resp_payload->resp = eh_cp_rf_ble_rx(req_payload->chan, req_payload->syncw,
 			req_payload->rate);
 	return ESP_OK;
@@ -143,9 +129,8 @@ esp_err_t req_phy_ble_rx(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_phy_bt_tx_tone(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespPhyBtTxTone, resp_phy_bt_tx_tone,
-			RpcReqPhyBtTxTone, req_phy_bt_tx_tone,
-			rpc__resp__phy_bt_tx_tone__init);
+	RpcReqPhyBtTxTone *req_payload = req->req_phy_bt_tx_tone;
+	RpcRespPhyBtTxTone *resp_payload = resp->resp_phy_bt_tx_tone;
 	resp_payload->resp = eh_cp_rf_bt_tx_tone(req_payload->start, req_payload->chan,
 			req_payload->power);
 	return ESP_OK;

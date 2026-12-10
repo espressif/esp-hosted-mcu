@@ -48,9 +48,8 @@ static const char* TAG = "ehcp_wifi_rpc";
 #if EH_CP_FEAT_WIFI_EXT_DPP_READY
 esp_err_t req_supp_dpp_init(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespSuppDppInit, resp_supp_dpp_init,
-			RpcReqSuppDppInit, req_supp_dpp_init,
-			rpc__resp__supp_dpp_init__init);
+	RpcReqSuppDppInit *req_payload = req->req_supp_dpp_init;
+	RpcRespSuppDppInit *resp_payload = resp->resp_supp_dpp_init;
 
 	if (req_payload->cb) {
 		ESP_LOGE(TAG, "dpp init with callback NOT supported");
@@ -73,9 +72,7 @@ esp_err_t req_supp_dpp_init(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_supp_dpp_deinit(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespSuppDppDeinit, resp_supp_dpp_deinit,
-			RpcReqSuppDppDeinit, req_supp_dpp_deinit,
-			rpc__resp__supp_dpp_deinit__init);
+	RpcRespSuppDppDeinit *resp_payload = resp->resp_supp_dpp_deinit;
 
 	RPC_RET_FAIL_IF(esp_supp_dpp_deinit());
 
@@ -103,9 +100,8 @@ static char *dpp_cstr(const ProtobufCBinaryData *b, bool *nomem)
 
 esp_err_t req_supp_dpp_bootstrap_gen(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespSuppDppBootstrapGen, resp_supp_dpp_bootstrap_gen,
-			RpcReqSuppDppBootstrapGen, req_supp_dpp_bootstrap_gen,
-			rpc__resp__supp_dpp_bootstrap_gen__init);
+	RpcReqSuppDppBootstrapGen *req_payload = req->req_supp_dpp_bootstrap_gen;
+	RpcRespSuppDppBootstrapGen *resp_payload = resp->resp_supp_dpp_bootstrap_gen;
 
 	bool nomem = false;
 	char *chan_list = dpp_cstr(&req_payload->chan_list, &nomem);
@@ -132,9 +128,7 @@ esp_err_t req_supp_dpp_bootstrap_gen(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_supp_dpp_start_listen(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespSuppDppStartListen, resp_supp_dpp_start_listen,
-			RpcReqSuppDppStartListen, req_supp_dpp_start_listen,
-			rpc__resp__supp_dpp_start_listen__init);
+	RpcRespSuppDppStartListen *resp_payload = resp->resp_supp_dpp_start_listen;
 
 	RPC_RET_FAIL_IF(esp_supp_dpp_start_listen());
 
@@ -143,9 +137,7 @@ esp_err_t req_supp_dpp_start_listen(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_supp_dpp_stop_listen(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespSuppDppStopListen, resp_supp_dpp_stop_listen,
-			RpcReqSuppDppStopListen, req_supp_dpp_stop_listen,
-			rpc__resp__supp_dpp_stop_listen__init);
+	RpcRespSuppDppStopListen *resp_payload = resp->resp_supp_dpp_stop_listen;
 
 	RPC_RET_FAIL_IF(esp_supp_dpp_stop_listen());
 

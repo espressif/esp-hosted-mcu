@@ -7,7 +7,6 @@
 #include "eh_cp_master_config.h"
 #if EH_CP_FEAT_RPC_EXT_V2_READY
 #if EH_CP_FEAT_PEER_DATA_READY
-#include "esp_log.h"
 #include "eh_cp_feat_peer_data.h"
 #include "eh_cp_feat_rpc_ext_v2_priv.h"
 #endif
@@ -15,35 +14,15 @@
 
 #if EH_CP_FEAT_RPC_EXT_V2_READY
 #if EH_CP_FEAT_PEER_DATA_READY
-static const char *TAG = "ehcp_mcu_peer_data_req";
-
 esp_err_t req_custom_rpc(Rpc *req, Rpc *resp, void *priv_data)
 {
+	RpcReqCustomRpc *req_payload = req->req_custom_rpc;
+	RpcRespCustomRpc *resp_payload = resp->resp_custom_rpc;
+
 	(void)priv_data;
-	if (!req->req_custom_rpc) {
-		ESP_LOGE(TAG, "Invalid parameters");
-		return ESP_FAIL;
-	}
-
-	resp->resp_custom_rpc = (RpcRespCustomRpc *)calloc(1, sizeof(RpcRespCustomRpc));
-	if (!resp->resp_custom_rpc) {
-		ESP_LOGE(TAG, "Failed to allocate memory for response");
-		return ESP_FAIL;
-	}
-	rpc__resp__custom_rpc__init(resp->resp_custom_rpc);
-	resp->resp_custom_rpc->resp = FAILURE;
-	resp->payload_case = RPC__PAYLOAD_RESP_CUSTOM_RPC;
-	resp->msg_id = RPC_ID__Resp_CustomRpc;
-
-	uint32_t msg_id = req->req_custom_rpc->custom_msg_id;
-	const uint8_t *data = req->req_custom_rpc->data.data;
-	size_t data_len = req->req_custom_rpc->data.len;
-
-	/* Dispatch to registered per-msg-id callback */
-	eh_cp_feat_peer_data_dispatch(msg_id, data, data_len);
-
-	resp->resp_custom_rpc->resp = SUCCESS;
-	resp->resp_custom_rpc->custom_msg_id = msg_id;
+	eh_cp_feat_peer_data_dispatch(req_payload->custom_msg_id, req_payload->data.data,
+				      req_payload->data.len);
+	resp_payload->custom_msg_id = req_payload->custom_msg_id;
 	return ESP_OK;
 }
 

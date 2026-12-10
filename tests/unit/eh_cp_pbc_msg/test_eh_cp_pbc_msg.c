@@ -6,7 +6,9 @@
 
 /* Ownership of outgoing protobuf-c messages: a borrowed field is encoded but
  * never freed (static and stack buffers here: freeing one aborts the test),
- * and everything the message allocated is freed. */
+ * and everything the message allocated is freed.
+ * Payload setup by msg id: for every row of the V2 list the dispatcher gets
+ * the payload field and type of that message. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +22,15 @@ static int s_fail;
 } while (0)
 
 static uint8_t s_big[8100];
+
+/* pbc_buf.c is built with calloc=test_calloc. */
+void *test_calloc(size_t n, size_t size);
+static int s_calloc_fail;
+
+void *test_calloc(size_t n, size_t size)
+{
+    return s_calloc_fail ? NULL : calloc(n, size);
+}
 
 /* Packs msg, unpacks it again and returns the copy (caller frees). */
 static Rpc *round_trip(Rpc *msg)
@@ -162,6 +173,95 @@ static void test_response_owns_all(void)
     eh_cp_pbc_msg_free(NULL);
 }
 
+/* The payload union holds one message pointer, whichever member is set. */
+static ProtobufCMessage *payload(const Rpc *msg)
+{
+    ProtobufCMessage *m;
+
+    memcpy(&m, (const uint8_t *)msg + offsetof(Rpc, req_get_mac_address), sizeof(m));
+    return m;
+}
+
+/* The field numbered msg_id is a message at the payload union, of size sz
+ * (0: not checked). */
+static void check_field(uint32_t msg_id, size_t sz)
+{
+    const ProtobufCFieldDescriptor *f =
+        protobuf_c_message_descriptor_get_field(&rpc__descriptor, msg_id);
+
+    CHECK(f != NULL);
+    if (!f) {
+        printf("  msg_id 0x%x\n", (unsigned)msg_id);
+        return;
+    }
+    CHECK(f->id == msg_id);
+    CHECK(f->type == PROTOBUF_C_TYPE_MESSAGE);
+    CHECK(f->offset == offsetof(Rpc, req_get_mac_address));
+    CHECK(!sz || ((const ProtobufCMessageDescriptor *)f->descriptor)->sizeof_message == sz);
+}
+
+/* Sets up the response of one request id as the dispatcher does, then packs it. */
+static void check_resp_payload(uint32_t req_id)
+{
+    Rpc req = RPC__INIT;
+    Rpc *resp = eh_cp_pbc_msg_new();
+    Rpc *copy;
+
+    req.msg_id = req_id;
+    resp->msg_type = RPC_TYPE__Resp;
+    resp->msg_id = req_id - RPC_ID__Req_Base + RPC_ID__Resp_Base;
+    resp->payload_case = (Rpc__PayloadCase)resp->msg_id;
+    CHECK(eh_cp_pbc_payloads(&req, resp, false) == ESP_OK);
+    CHECK(payload(resp) != NULL);
+    copy = round_trip(resp);
+    CHECK(copy && copy->payload_case == resp->payload_case && payload(copy) != NULL);
+    rpc__free_unpacked(copy, NULL);
+    eh_cp_pbc_msg_free(resp);
+}
+
+static void test_payloads_every_row(void)
+{
+#define EH_RPC_REQ(grp, id, member, fn, need) \
+    CHECK(RPC_ID__Req_##id - RPC_ID__Req_Base + RPC_ID__Resp_Base == RPC_ID__Resp_##id); \
+    check_field(RPC_ID__Req_##id, sizeof(*((Rpc *)0)->req_##member)); \
+    check_field(RPC_ID__Resp_##id, 0); \
+    check_resp_payload(RPC_ID__Req_##id);
+#define EH_RPC_EVT(grp, id, member, fn) \
+    check_field(RPC_ID__Event_##id, sizeof(*((Rpc *)0)->event_##member));
+#include "eh_cp_rpc_v2_list.h"
+#undef EH_RPC_REQ
+#undef EH_RPC_EVT
+}
+
+/* Missing payload, no memory, unknown id: an error and no response payload. */
+static void test_payloads_errors(void)
+{
+    Rpc req = RPC__INIT;
+    Rpc *resp = eh_cp_pbc_msg_new();
+
+    req.msg_id = RPC_ID__Req_WifiSetPs;
+    resp->msg_id = RPC_ID__Resp_WifiSetPs;
+    resp->payload_case = (Rpc__PayloadCase)resp->msg_id;
+    CHECK(eh_cp_pbc_payloads(&req, resp, true) == ESP_FAIL);
+    CHECK(payload(resp) == NULL);
+
+    s_calloc_fail = 1;
+    CHECK(eh_cp_pbc_payloads(&req, resp, false) == ESP_ERR_NO_MEM);
+    s_calloc_fail = 0;
+    CHECK(payload(resp) == NULL);
+
+    req.payload_case = RPC__PAYLOAD_REQ_WIFI_SET_PS;
+    CHECK(eh_cp_pbc_payloads(&req, resp, true) == ESP_OK);
+    CHECK(resp->resp_wifi_set_ps != NULL && resp->resp_wifi_set_ps->resp == 0);
+    eh_cp_pbc_msg_free(resp);
+
+    resp = eh_cp_pbc_msg_new();
+    resp->msg_id = RPC_ID__Resp_Base;
+    CHECK(eh_cp_pbc_payloads(&req, resp, false) == ESP_ERR_NOT_FOUND);
+    CHECK(payload(resp) == NULL);
+    eh_cp_pbc_msg_free(resp);
+}
+
 int main(void)
 {
     test_custom_rpc_event();
@@ -170,6 +270,8 @@ int main(void)
     test_owned_and_borrowed();
     test_len0_and_limit();
     test_response_owns_all();
+    test_payloads_every_row();
+    test_payloads_errors();
     if (s_fail) {
         printf("%d check(s) failed\n", s_fail);
         return 1;

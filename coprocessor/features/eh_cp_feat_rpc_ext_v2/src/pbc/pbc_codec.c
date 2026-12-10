@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2021-2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2021-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -16,6 +16,7 @@
 #if EH_CP_FEAT_WIFI_READY
 #include "eh_cp_feat_wifi.h"
 #endif
+#include <stdbool.h>
 #include <string.h>
 
 #if EH_CP_FEAT_RPC_EXT_V2_READY
@@ -71,6 +72,16 @@ typedef int (*pbc_evt_fn_t)(Rpc *ntfy, const uint8_t *inbuf, ssize_t inlen_s);
 static const pbc_req_fn_t s_req[EH_RPC_V2_REQ_MAX - EH_RPC_V2_REQ_BASE] = {
 #define EH_RPC_REQ(grp, id, member, fn, need) \
     EH_RPC_IF(grp, [RPC_ID__Req_##id - EH_RPC_V2_REQ_BASE] = req_##fn,)
+#define EH_RPC_EVT(grp, id, member, fn)
+#include "eh_cp_rpc_v2_list.h"
+#undef EH_RPC_REQ
+#undef EH_RPC_EVT
+};
+
+/* 1 when the request has fields and its payload must be present. */
+static const bool s_req_need_payload[EH_RPC_V2_REQ_MAX - EH_RPC_V2_REQ_BASE] = {
+#define EH_RPC_REQ(grp, id, member, fn, need) \
+    EH_RPC_IF(grp, [RPC_ID__Req_##id - EH_RPC_V2_REQ_BASE] = need,)
 #define EH_RPC_EVT(grp, id, member, fn)
 #include "eh_cp_rpc_v2_list.h"
 #undef EH_RPC_REQ
@@ -149,7 +160,10 @@ esp_err_t eh_cp_rpc_v2_req_prep(void *ctx, uint32_t msg_id, const uint8_t *inbuf
         ESP_LOGE(TAG_REQ, "Unsupported command request [0x%x]", req->msg_id);
         resp->msg_id = RPC_ID__Resp_Base;
     } else {
-        ret = fn(req, resp, NULL);
+        ret = eh_cp_pbc_payloads(req, resp, s_req_need_payload[req->msg_id - EH_RPC_V2_REQ_BASE]);
+        if (ret == ESP_OK) {
+            ret = fn(req, resp, NULL);
+        }
         if (ret != ESP_OK) {
             ESP_LOGE(TAG_REQ, "Error executing command handler for [0x%x]", req->msg_id);
         }

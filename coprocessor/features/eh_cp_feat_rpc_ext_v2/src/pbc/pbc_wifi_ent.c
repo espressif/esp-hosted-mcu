@@ -49,9 +49,7 @@ static const char* TAG = "ehcp_wifi_rpc";
 esp_err_t req_wifi_sta_enterprise_enable(Rpc *req,
 		Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiStaEnterpriseEnable, resp_wifi_sta_enterprise_enable,
-			RpcReqWifiStaEnterpriseEnable, req_wifi_sta_enterprise_enable,
-			rpc__resp__wifi_sta_enterprise_enable__init);
+	RpcRespWifiStaEnterpriseEnable *resp_payload = resp->resp_wifi_sta_enterprise_enable;
 
 	RPC_RET_FAIL_IF(esp_wifi_sta_enterprise_enable());
 
@@ -61,9 +59,7 @@ esp_err_t req_wifi_sta_enterprise_enable(Rpc *req,
 esp_err_t req_wifi_sta_enterprise_disable(Rpc *req,
 		Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiStaEnterpriseDisable, resp_wifi_sta_enterprise_disable,
-			RpcReqWifiStaEnterpriseDisable, req_wifi_sta_enterprise_disable,
-			rpc__resp__wifi_sta_enterprise_disable__init);
+	RpcRespWifiStaEnterpriseDisable *resp_payload = resp->resp_wifi_sta_enterprise_disable;
 
 	eh_cp_feat_wifi_ext_ent_clear_ca_cert();
 	eh_cp_feat_wifi_ext_ent_clear_cert_and_key();
@@ -74,9 +70,8 @@ esp_err_t req_wifi_sta_enterprise_disable(Rpc *req,
 
 esp_err_t req_eap_set_identity(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespEapSetIdentity, resp_eap_set_identity,
-				RpcReqEapSetIdentity, req_eap_set_identity,
-				rpc__resp__eap_set_identity__init);
+	RpcReqEapSetIdentity *req_payload = req->req_eap_set_identity;
+	RpcRespEapSetIdentity *resp_payload = resp->resp_eap_set_identity;
 
 	RPC_RET_FAIL_IF(!req_payload->identity.data || req_payload->len <= 0);
 	RPC_RET_FAIL_IF((size_t)req_payload->len > req_payload->identity.len);
@@ -89,10 +84,6 @@ esp_err_t req_eap_set_identity(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_eap_clear_identity(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespEapClearIdentity, resp_eap_clear_identity,
-				RpcReqEapClearIdentity, req_eap_clear_identity,
-				rpc__resp__eap_clear_identity__init);
-
 	esp_eap_client_clear_identity();
 
 	return ESP_OK;
@@ -100,9 +91,8 @@ esp_err_t req_eap_clear_identity(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_eap_set_username(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespEapSetUsername, resp_eap_set_username,
-				RpcReqEapSetUsername, req_eap_set_username,
-				rpc__resp__eap_set_username__init);
+	RpcReqEapSetUsername *req_payload = req->req_eap_set_username;
+	RpcRespEapSetUsername *resp_payload = resp->resp_eap_set_username;
 
 	RPC_RET_FAIL_IF(!req_payload->username.data || req_payload->len <= 0);
 	RPC_RET_FAIL_IF((size_t)req_payload->len > req_payload->username.len);
@@ -116,10 +106,6 @@ esp_err_t req_eap_set_username(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_eap_clear_username(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespEapClearUsername, resp_eap_clear_username,
-				RpcReqEapClearUsername, req_eap_clear_username,
-				rpc__resp__eap_clear_username__init);
-
 	esp_eap_client_clear_username();
 
 	return ESP_OK;
@@ -127,9 +113,8 @@ esp_err_t req_eap_clear_username(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_eap_set_password(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespEapSetPassword, resp_eap_set_password,
-				RpcReqEapSetPassword, req_eap_set_password,
-				rpc__resp__eap_set_password__init);
+	RpcReqEapSetPassword *req_payload = req->req_eap_set_password;
+	RpcRespEapSetPassword *resp_payload = resp->resp_eap_set_password;
 
 	RPC_RET_FAIL_IF(!req_payload->password.data || req_payload->len <= 0);
 	RPC_RET_FAIL_IF((size_t)req_payload->len > req_payload->password.len);
@@ -143,10 +128,6 @@ esp_err_t req_eap_set_password(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_eap_clear_password(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespEapClearPassword, resp_eap_clear_password,
-				RpcReqEapClearPassword, req_eap_clear_password,
-				rpc__resp__eap_clear_password__init);
-
 	esp_eap_client_clear_password();
 
 	return ESP_OK;
@@ -154,9 +135,8 @@ esp_err_t req_eap_clear_password(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_eap_set_new_password(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespEapSetNewPassword, resp_eap_set_new_password,
-				RpcReqEapSetNewPassword, req_eap_set_new_password,
-				rpc__resp__eap_set_new_password__init);
+	RpcReqEapSetNewPassword *req_payload = req->req_eap_set_new_password;
+	RpcRespEapSetNewPassword *resp_payload = resp->resp_eap_set_new_password;
 
 	RPC_RET_FAIL_IF(!req_payload->new_password.data || req_payload->len <= 0);
 	RPC_RET_FAIL_IF((size_t)req_payload->len > req_payload->new_password.len);
@@ -168,10 +148,6 @@ esp_err_t req_eap_set_new_password(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_eap_clear_new_password(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespEapClearNewPassword, resp_eap_clear_new_password,
-				RpcReqEapClearNewPassword, req_eap_clear_new_password,
-				rpc__resp__eap_clear_new_password__init);
-
 	esp_eap_client_clear_new_password();
 
 	return ESP_OK;
@@ -179,9 +155,8 @@ esp_err_t req_eap_clear_new_password(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_eap_set_ca_cert(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespEapSetCaCert, resp_eap_set_ca_cert,
-				RpcReqEapSetCaCert, req_eap_set_ca_cert,
-				rpc__resp__eap_set_ca_cert__init);
+	RpcReqEapSetCaCert *req_payload = req->req_eap_set_ca_cert;
+	RpcRespEapSetCaCert *resp_payload = resp->resp_eap_set_ca_cert;
 
 	RPC_RET_FAIL_IF(!req_payload->ca_cert.data || req_payload->ca_cert_len <= 0);
 	/* The host-supplied *_len must not exceed the bytes actually decoded. */
@@ -198,10 +173,6 @@ esp_err_t req_eap_set_ca_cert(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_eap_clear_ca_cert(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespEapClearCaCert, resp_eap_clear_ca_cert,
-				RpcReqEapClearCaCert, req_eap_clear_ca_cert,
-				rpc__resp__eap_clear_ca_cert__init);
-
 	eh_cp_feat_wifi_ext_ent_clear_ca_cert();
 
 	return ESP_OK;
@@ -209,9 +180,8 @@ esp_err_t req_eap_clear_ca_cert(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_eap_set_certificate_and_key(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespEapSetCertificateAndKey, resp_eap_set_certificate_and_key,
-				RpcReqEapSetCertificateAndKey, req_eap_set_certificate_and_key,
-				rpc__resp__eap_set_certificate_and_key__init);
+	RpcReqEapSetCertificateAndKey *req_payload = req->req_eap_set_certificate_and_key;
+	RpcRespEapSetCertificateAndKey *resp_payload = resp->resp_eap_set_certificate_and_key;
 
 	RPC_RET_FAIL_IF((req_payload->client_cert.data && req_payload->client_cert_len <= 0) ||
 			(req_payload->client_cert_len > 0 && !req_payload->client_cert.data));
@@ -240,10 +210,6 @@ esp_err_t req_eap_set_certificate_and_key(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_eap_clear_certificate_and_key(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespEapClearCertificateAndKey, resp_eap_clear_certificate_and_key,
-				RpcReqEapClearCertificateAndKey, req_eap_clear_certificate_and_key,
-				rpc__resp__eap_clear_certificate_and_key__init);
-
 	eh_cp_feat_wifi_ext_ent_clear_cert_and_key();
 
 	return ESP_OK;
@@ -251,9 +217,8 @@ esp_err_t req_eap_clear_certificate_and_key(Rpc *req, Rpc *resp, void *priv_data
 
 esp_err_t req_eap_set_disable_time_check(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespEapSetDisableTimeCheck, resp_eap_set_disable_time_check,
-				RpcReqEapSetDisableTimeCheck, req_eap_set_disable_time_check,
-				rpc__resp__eap_set_disable_time_check__init);
+	RpcReqEapSetDisableTimeCheck *req_payload = req->req_eap_set_disable_time_check;
+	RpcRespEapSetDisableTimeCheck *resp_payload = resp->resp_eap_set_disable_time_check;
 
 	RPC_RET_FAIL_IF(esp_eap_client_set_disable_time_check(req_payload->disable));
 
@@ -264,9 +229,7 @@ esp_err_t req_eap_get_disable_time_check(Rpc *req, Rpc *resp, void *priv_data)
 {
 	bool disable = false;
 
-	RPC_TEMPLATE_SIMPLE(RpcRespEapGetDisableTimeCheck, resp_eap_get_disable_time_check,
-				RpcReqEapGetDisableTimeCheck, req_eap_get_disable_time_check,
-				rpc__resp__eap_get_disable_time_check__init);
+	RpcRespEapGetDisableTimeCheck *resp_payload = resp->resp_eap_get_disable_time_check;
 
 	RPC_RET_FAIL_IF(esp_eap_client_get_disable_time_check(&disable));
 
@@ -277,9 +240,8 @@ esp_err_t req_eap_get_disable_time_check(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_eap_set_ttls_phase2_method(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespEapSetTtlsPhase2Method, resp_eap_set_ttls_phase2_method,
-				RpcReqEapSetTtlsPhase2Method, req_eap_set_ttls_phase2_method,
-				rpc__resp__eap_set_ttls_phase2_method__init);
+	RpcReqEapSetTtlsPhase2Method *req_payload = req->req_eap_set_ttls_phase2_method;
+	RpcRespEapSetTtlsPhase2Method *resp_payload = resp->resp_eap_set_ttls_phase2_method;
 
 	RPC_RET_FAIL_IF(esp_eap_client_set_ttls_phase2_method(req_payload->type));
 
@@ -288,9 +250,8 @@ esp_err_t req_eap_set_ttls_phase2_method(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_eap_set_suiteb_certification(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespEapSetSuiteb192bitCertification, resp_eap_set_suiteb_certification,
-				RpcReqEapSetSuiteb192bitCertification, req_eap_set_suiteb_certification,
-				rpc__resp__eap_set_suiteb192bit_certification__init);
+	RpcReqEapSetSuiteb192bitCertification *req_payload = req->req_eap_set_suiteb_certification;
+	RpcRespEapSetSuiteb192bitCertification *resp_payload = resp->resp_eap_set_suiteb_certification;
 
 	RPC_RET_FAIL_IF(esp_eap_client_set_suiteb_192bit_certification(req_payload->enable));
 
@@ -299,9 +260,8 @@ esp_err_t req_eap_set_suiteb_certification(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_eap_set_pac_file(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespEapSetPacFile, resp_eap_set_pac_file,
-				RpcReqEapSetPacFile, req_eap_set_pac_file,
-				rpc__resp__eap_set_pac_file__init);
+	RpcReqEapSetPacFile *req_payload = req->req_eap_set_pac_file;
+	RpcRespEapSetPacFile *resp_payload = resp->resp_eap_set_pac_file;
 
 	RPC_RET_FAIL_IF(!req_payload->pac_file.data || req_payload->pac_file_len <= 0);
 	RPC_RET_FAIL_IF((size_t)req_payload->pac_file_len > req_payload->pac_file.len);
@@ -317,9 +277,8 @@ esp_err_t req_eap_set_fast_params(Rpc *req, Rpc *resp, void *priv_data)
 {
 	esp_eap_fast_config fast_config = {0};
 
-	RPC_TEMPLATE(RpcRespEapSetFastParams, resp_eap_set_fast_params,
-				RpcReqEapSetFastParams, req_eap_set_fast_params,
-				rpc__resp__eap_set_fast_params__init);
+	RpcReqEapSetFastParams *req_payload = req->req_eap_set_fast_params;
+	RpcRespEapSetFastParams *resp_payload = resp->resp_eap_set_fast_params;
 
 	/* eap_fast_config is an optional nested message; a host that omits it
 	 * must get a clean error, not a NULL deref. */
@@ -335,9 +294,8 @@ esp_err_t req_eap_set_fast_params(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_eap_use_default_cert_bundle(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespEapUseDefaultCertBundle, resp_eap_use_default_cert_bundle,
-				RpcReqEapUseDefaultCertBundle, req_eap_use_default_cert_bundle,
-				rpc__resp__eap_use_default_cert_bundle__init);
+	RpcReqEapUseDefaultCertBundle *req_payload = req->req_eap_use_default_cert_bundle;
+	RpcRespEapUseDefaultCertBundle *resp_payload = resp->resp_eap_use_default_cert_bundle;
 
 	RPC_RET_FAIL_IF(esp_eap_client_use_default_cert_bundle(req_payload->use_default_bundle));
 
@@ -347,9 +305,7 @@ esp_err_t req_eap_use_default_cert_bundle(Rpc *req, Rpc *resp, void *priv_data)
 #if EH_CP_WIFI_GOT_EAP_OKC
 esp_err_t req_wifi_set_okc_support(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiSetOkcSupport, resp_wifi_set_okc_support,
-				RpcReqWifiSetOkcSupport, req_wifi_set_okc_support,
-				rpc__resp__wifi_set_okc_support__init);
+	RpcReqWifiSetOkcSupport *req_payload = req->req_wifi_set_okc_support;
 
 	esp_wifi_set_okc_support(req_payload->enable);
 	return ESP_OK;
@@ -359,9 +315,8 @@ esp_err_t req_wifi_set_okc_support(Rpc *req, Rpc *resp, void *priv_data)
 #if EH_CP_WIFI_GOT_EAP_SET_DOMAIN_NAME
 esp_err_t req_eap_set_domain_name(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespEapSetDomainName, resp_eap_set_domain_name,
-				RpcReqEapSetDomainName, req_eap_set_domain_name,
-				rpc__resp__eap_set_domain_name__init);
+	RpcReqEapSetDomainName *req_payload = req->req_eap_set_domain_name;
+	RpcRespEapSetDomainName *resp_payload = resp->resp_eap_set_domain_name;
 
 	/* A protobuf bytes field has no terminator, and IDF reads a C string: copy and terminate. */
 	RPC_RET_FAIL_IF(!req_payload->domain_name.data || !req_payload->domain_name.len);
@@ -380,9 +335,8 @@ esp_err_t req_eap_set_domain_name(Rpc *req, Rpc *resp, void *priv_data)
 #if EH_CP_WIFI_GOT_SET_EAP_METHODS
 esp_err_t req_eap_set_eap_methods(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespEapSetEapMethods, resp_eap_set_eap_methods,
-				RpcReqEapSetEapMethods, req_eap_set_eap_methods,
-				rpc__resp__eap_set_eap_methods__init);
+	RpcReqEapSetEapMethods *req_payload = req->req_eap_set_eap_methods;
+	RpcRespEapSetEapMethods *resp_payload = resp->resp_eap_set_eap_methods;
 
     RPC_RET_FAIL_IF(esp_eap_client_set_eap_methods(req_payload->methods));
 

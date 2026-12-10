@@ -51,9 +51,8 @@ esp_err_t req_wifi_get_mac(Rpc *req,
 {
 	uint8_t mac[BSSID_BYTES_SIZE] = {0};
 
-	RPC_TEMPLATE(RpcRespGetMacAddress, resp_get_mac_address,
-			RpcReqGetMacAddress, req_get_mac_address,
-			rpc__resp__get_mac_address__init);
+	RpcReqGetMacAddress *req_payload = req->req_get_mac_address;
+	RpcRespGetMacAddress *resp_payload = resp->resp_get_mac_address;
 
 	RPC_RET_FAIL_IF(esp_wifi_get_mac(req_payload->mode, mac));
 
@@ -72,9 +71,7 @@ esp_err_t req_wifi_get_mode(Rpc *req,
 {
 	wifi_mode_t mode = 0;
 
-	RPC_TEMPLATE_SIMPLE(RpcRespGetMode, resp_get_wifi_mode,
-			RpcReqGetMode, req_get_wifi_mode,
-			rpc__resp__get_mode__init);
+	RpcRespGetMode *resp_payload = resp->resp_get_wifi_mode;
 
 	RPC_RET_FAIL_IF(esp_wifi_get_mode(&mode));
 
@@ -87,9 +84,8 @@ esp_err_t req_wifi_get_mode(Rpc *req,
 esp_err_t req_wifi_set_mode(Rpc *req,
 		Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespSetMode, resp_set_wifi_mode,
-			RpcReqSetMode, req_set_wifi_mode,
-			rpc__resp__set_mode__init);
+	RpcReqSetMode *req_payload = req->req_set_wifi_mode;
+	RpcRespSetMode *resp_payload = resp->resp_set_wifi_mode;
 
 	resp_payload->resp = eh_cp_wifi_set_mode_check(req_payload->mode);
 	if (resp_payload->resp) {
@@ -106,9 +102,8 @@ esp_err_t req_wifi_set_mac(Rpc *req,
 		Rpc *resp, void *priv_data)
 
 {
-	RPC_TEMPLATE(RpcRespSetMacAddress, resp_set_mac_address,
-			RpcReqSetMacAddress, req_set_mac_address,
-			rpc__resp__set_mac_address__init);
+	RpcReqSetMacAddress *req_payload = req->req_set_mac_address;
+	RpcRespSetMacAddress *resp_payload = resp->resp_set_mac_address;
 
 	if (!req_payload->mac.data || (req_payload->mac.len != BSSID_BYTES_SIZE)) {
 		ESP_LOGE(TAG, "Invalid MAC address data or len: %d", req_payload->mac.len);
@@ -125,9 +120,8 @@ esp_err_t req_wifi_set_mac(Rpc *req,
 esp_err_t req_wifi_set_ps(Rpc *req,
 		Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespSetPs, resp_wifi_set_ps,
-			RpcReqSetPs, req_wifi_set_ps,
-			rpc__resp__set_ps__init);
+	RpcReqSetPs *req_payload = req->req_wifi_set_ps;
+	RpcRespSetPs *resp_payload = resp->resp_wifi_set_ps;
 
 	RPC_RET_FAIL_IF(esp_wifi_set_ps(req_payload->type));
 
@@ -140,9 +134,7 @@ esp_err_t req_wifi_get_ps(Rpc *req,
 {
 	wifi_ps_type_t ps_type = 0;
 
-	RPC_TEMPLATE_SIMPLE(RpcRespGetPs, resp_wifi_get_ps,
-			RpcReqGetPs, req_wifi_get_ps,
-			rpc__resp__get_ps__init);
+	RpcRespGetPs *resp_payload = resp->resp_wifi_get_ps;
 	RPC_RET_FAIL_IF(esp_wifi_get_ps(&ps_type));
 	resp_payload->type = ps_type;
 	return ESP_OK;
@@ -150,9 +142,7 @@ esp_err_t req_wifi_get_ps(Rpc *req,
 
 esp_err_t req_wifi_start(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiStart, resp_wifi_start,
-			RpcReqWifiStart, req_wifi_start,
-			rpc__resp__wifi_start__init);
+	RpcRespWifiStart *resp_payload = resp->resp_wifi_start;
 
 	RPC_RET_FAIL_IF(eh_cp_feat_wifi_request_start());
 	return ESP_OK;
@@ -160,9 +150,7 @@ esp_err_t req_wifi_start(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_stop(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiStop, resp_wifi_stop,
-			RpcReqWifiStop, req_wifi_stop,
-			rpc__resp__wifi_stop__init);
+	RpcRespWifiStop *resp_payload = resp->resp_wifi_stop;
 
 	RPC_RET_FAIL_IF(esp_wifi_stop());
 	return ESP_OK;
@@ -170,9 +158,7 @@ esp_err_t req_wifi_stop(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_connect(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiConnect, resp_wifi_connect,
-			RpcReqWifiConnect, req_wifi_connect,
-			rpc__resp__wifi_connect__init);
+	RpcRespWifiConnect *resp_payload = resp->resp_wifi_connect;
 
 	resp_payload->resp = eh_cp_feat_wifi_request_connect();
 	return ESP_OK;
@@ -180,9 +166,7 @@ esp_err_t req_wifi_connect(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_disconnect(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiDisconnect, resp_wifi_disconnect,
-			RpcReqWifiDisconnect, req_wifi_disconnect,
-			rpc__resp__wifi_disconnect__init);
+	RpcRespWifiDisconnect *resp_payload = resp->resp_wifi_disconnect;
 
 	RPC_RET_FAIL_IF(eh_cp_feat_wifi_request_disconnect());
 
@@ -191,9 +175,8 @@ esp_err_t req_wifi_disconnect(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_set_protocol(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiSetProtocol, resp_wifi_set_protocol,
-		RpcReqWifiSetProtocol, req_wifi_set_protocol,
-		rpc__resp__wifi_set_protocol__init);
+	RpcReqWifiSetProtocol *req_payload = req->req_wifi_set_protocol;
+	RpcRespWifiSetProtocol *resp_payload = resp->resp_wifi_set_protocol;
 
 	RPC_RET_FAIL_IF(esp_wifi_set_protocol(req_payload->ifx,
 			req_payload->protocol_bitmap));
@@ -203,9 +186,8 @@ esp_err_t req_wifi_set_protocol(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_get_protocol(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiGetProtocol, resp_wifi_get_protocol,
-			RpcReqWifiGetProtocol, req_wifi_get_protocol,
-			rpc__resp__wifi_get_protocol__init);
+	RpcReqWifiGetProtocol *req_payload = req->req_wifi_get_protocol;
+	RpcRespWifiGetProtocol *resp_payload = resp->resp_wifi_get_protocol;
 
 	uint8_t protocol_bitmap = 0;
 	RPC_RET_FAIL_IF(esp_wifi_get_protocol(req_payload->ifx, &protocol_bitmap));
@@ -216,9 +198,7 @@ esp_err_t req_wifi_get_protocol(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_scan_stop(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiScanStop, resp_wifi_scan_stop,
-			RpcReqWifiScanStop, req_wifi_scan_stop,
-			rpc__resp__wifi_scan_stop__init);
+	RpcRespWifiScanStop *resp_payload = resp->resp_wifi_scan_stop;
 
 	RPC_RET_FAIL_IF(esp_wifi_scan_stop());
 	return ESP_OK;
@@ -226,9 +206,7 @@ esp_err_t req_wifi_scan_stop(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_clear_ap_list(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiClearApList, resp_wifi_clear_ap_list,
-			RpcReqWifiClearApList, req_wifi_clear_ap_list,
-			rpc__resp__wifi_clear_ap_list__init);
+	RpcRespWifiClearApList *resp_payload = resp->resp_wifi_clear_ap_list;
 
 	RPC_RET_FAIL_IF(esp_wifi_clear_ap_list());
 	return ESP_OK;
@@ -236,9 +214,7 @@ esp_err_t req_wifi_clear_ap_list(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_restore(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiRestore, resp_wifi_restore,
-			RpcReqWifiRestore, req_wifi_restore,
-			rpc__resp__wifi_restore__init);
+	RpcRespWifiRestore *resp_payload = resp->resp_wifi_restore;
 
 	RPC_RET_FAIL_IF(esp_wifi_restore());
 	return ESP_OK;
@@ -246,9 +222,7 @@ esp_err_t req_wifi_restore(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_clear_fast_connect(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiClearFastConnect, resp_wifi_clear_fast_connect,
-			RpcReqWifiClearFastConnect, req_wifi_clear_fast_connect,
-			rpc__resp__wifi_clear_fast_connect__init);
+	RpcRespWifiClearFastConnect *resp_payload = resp->resp_wifi_clear_fast_connect;
 
 	RPC_RET_FAIL_IF(esp_wifi_clear_fast_connect());
 	return ESP_OK;
@@ -256,9 +230,8 @@ esp_err_t req_wifi_clear_fast_connect(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_deauth_sta(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiDeauthSta, resp_wifi_deauth_sta,
-			RpcReqWifiDeauthSta, req_wifi_deauth_sta,
-			rpc__resp__wifi_deauth_sta__init);
+	RpcReqWifiDeauthSta *req_payload = req->req_wifi_deauth_sta;
+	RpcRespWifiDeauthSta *resp_payload = resp->resp_wifi_deauth_sta;
 
 	RPC_RET_FAIL_IF(esp_wifi_deauth_sta(req_payload->aid));
 	return ESP_OK;
@@ -266,9 +239,8 @@ esp_err_t req_wifi_deauth_sta(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_set_storage(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiSetStorage, resp_wifi_set_storage,
-			RpcReqWifiSetStorage, req_wifi_set_storage,
-			rpc__resp__wifi_set_storage__init);
+	RpcReqWifiSetStorage *req_payload = req->req_wifi_set_storage;
+	RpcRespWifiSetStorage *resp_payload = resp->resp_wifi_set_storage;
 
 	ESP_LOGI(TAG, "Setting wifi storage: %lu", req_payload->storage);
 
@@ -279,9 +251,8 @@ esp_err_t req_wifi_set_storage(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_set_bandwidth(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiSetBandwidth, resp_wifi_set_bandwidth,
-			RpcReqWifiSetBandwidth, req_wifi_set_bandwidth,
-			rpc__resp__wifi_set_bandwidth__init);
+	RpcReqWifiSetBandwidth *req_payload = req->req_wifi_set_bandwidth;
+	RpcRespWifiSetBandwidth *resp_payload = resp->resp_wifi_set_bandwidth;
 
 	RPC_RET_FAIL_IF(esp_wifi_set_bandwidth(req_payload->ifx, req_payload->bw));
 
@@ -290,9 +261,8 @@ esp_err_t req_wifi_set_bandwidth(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_get_bandwidth(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiGetBandwidth, resp_wifi_get_bandwidth,
-			RpcReqWifiGetBandwidth, req_wifi_get_bandwidth,
-			rpc__resp__wifi_get_bandwidth__init);
+	RpcReqWifiGetBandwidth *req_payload = req->req_wifi_get_bandwidth;
+	RpcRespWifiGetBandwidth *resp_payload = resp->resp_wifi_get_bandwidth;
 
 	wifi_bandwidth_t bw = 0;
 	RPC_RET_FAIL_IF(esp_wifi_get_bandwidth(req_payload->ifx, &bw));
@@ -303,9 +273,8 @@ esp_err_t req_wifi_get_bandwidth(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_set_channel(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiSetChannel, resp_wifi_set_channel,
-			RpcReqWifiSetChannel, req_wifi_set_channel,
-			rpc__resp__wifi_set_channel__init);
+	RpcReqWifiSetChannel *req_payload = req->req_wifi_set_channel;
+	RpcRespWifiSetChannel *resp_payload = resp->resp_wifi_set_channel;
 
 	RPC_RET_FAIL_IF(esp_wifi_set_channel(req_payload->primary, req_payload->second));
 
@@ -314,9 +283,7 @@ esp_err_t req_wifi_set_channel(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_get_channel(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiGetChannel, resp_wifi_get_channel,
-			RpcReqWifiGetChannel, req_wifi_get_channel,
-			rpc__resp__wifi_get_channel__init);
+	RpcRespWifiGetChannel *resp_payload = resp->resp_wifi_get_channel;
 
 	uint8_t primary = 0;
 	wifi_second_chan_t second = 0;
@@ -329,9 +296,8 @@ esp_err_t req_wifi_get_channel(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_set_country_code(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiSetCountryCode, resp_wifi_set_country_code,
-			RpcReqWifiSetCountryCode, req_wifi_set_country_code,
-			rpc__resp__wifi_set_country_code__init);
+	RpcReqWifiSetCountryCode *req_payload = req->req_wifi_set_country_code;
+	RpcRespWifiSetCountryCode *resp_payload = resp->resp_wifi_set_country_code;
 
 	char cc[3] = {0}; // country code
 	RPC_RET_FAIL_IF(!req_payload->country.data);
@@ -345,9 +311,7 @@ esp_err_t req_wifi_set_country_code(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_get_country_code(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiGetCountryCode, resp_wifi_get_country_code,
-			RpcReqWifiGetCountryCode, req_wifi_get_country_code,
-			rpc__resp__wifi_get_country_code__init);
+	RpcRespWifiGetCountryCode *resp_payload = resp->resp_wifi_get_country_code;
 
 	char cc[3] = {0}; // country code
 	RPC_RET_FAIL_IF(esp_wifi_get_country_code(&cc[0]));
@@ -359,9 +323,8 @@ esp_err_t req_wifi_get_country_code(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_set_country(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiSetCountry, resp_wifi_set_country,
-			RpcReqWifiSetCountry, req_wifi_set_country,
-			rpc__resp__wifi_set_country__init);
+	RpcReqWifiSetCountry *req_payload = req->req_wifi_set_country;
+	RpcRespWifiSetCountry *resp_payload = resp->resp_wifi_set_country;
 
 	RPC_RET_FAIL_IF(!req_payload->country);
 
@@ -383,9 +346,7 @@ esp_err_t req_wifi_set_country(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_get_country(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiGetCountry, resp_wifi_get_country,
-			RpcReqWifiGetCountry, req_wifi_get_country,
-			rpc__resp__wifi_get_country__init);
+	RpcRespWifiGetCountry *resp_payload = resp->resp_wifi_get_country;
 
 	wifi_country_t country = {0};
 	WifiCountry * p_c_country;
@@ -408,9 +369,8 @@ err:
 
 esp_err_t req_wifi_ap_get_sta_aid(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiApGetStaAid, resp_wifi_ap_get_sta_aid,
-			RpcReqWifiApGetStaAid, req_wifi_ap_get_sta_aid,
-			rpc__resp__wifi_ap_get_sta_aid__init);
+	RpcReqWifiApGetStaAid *req_payload = req->req_wifi_ap_get_sta_aid;
+	RpcRespWifiApGetStaAid *resp_payload = resp->resp_wifi_ap_get_sta_aid;
 
 	uint8_t mac[6];
 	uint16_t aid = 0;
@@ -426,9 +386,7 @@ esp_err_t req_wifi_ap_get_sta_aid(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_sta_get_rssi(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiStaGetRssi, resp_wifi_sta_get_rssi,
-			RpcReqWifiStaGetRssi, req_wifi_sta_get_rssi,
-			rpc__resp__wifi_sta_get_rssi__init);
+	RpcRespWifiStaGetRssi *resp_payload = resp->resp_wifi_sta_get_rssi;
 
 	int rssi = 0;
 	RPC_RET_FAIL_IF(esp_wifi_sta_get_rssi(&rssi));
@@ -440,9 +398,7 @@ esp_err_t req_wifi_sta_get_rssi(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_sta_get_aid(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiStaGetAid, resp_wifi_sta_get_aid,
-			RpcReqWifiStaGetAid, req_wifi_sta_get_aid,
-			rpc__resp__wifi_sta_get_aid__init);
+	RpcRespWifiStaGetAid *resp_payload = resp->resp_wifi_sta_get_aid;
 
 	uint16_t aid = 0;
 	RPC_RET_FAIL_IF(esp_wifi_sta_get_aid(&aid));
@@ -454,9 +410,7 @@ esp_err_t req_wifi_sta_get_aid(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_sta_get_negotiated_phymode(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiStaGetNegotiatedPhymode, resp_wifi_sta_get_negotiated_phymode,
-			RpcReqWifiStaGetNegotiatedPhymode, req_wifi_sta_get_netogitated_phymode,
-			rpc__resp__wifi_sta_get_negotiated_phymode__init);
+	RpcRespWifiStaGetNegotiatedPhymode *resp_payload = resp->resp_wifi_sta_get_negotiated_phymode;
 
 	wifi_phy_mode_t phymode = 0;
 	RPC_RET_FAIL_IF(esp_wifi_sta_get_negotiated_phymode(&phymode));
@@ -469,9 +423,8 @@ esp_err_t req_wifi_sta_get_negotiated_phymode(Rpc *req, Rpc *resp, void *priv_da
 #if EH_CP_WIFI_DUALBAND
 esp_err_t req_wifi_set_protocols(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiSetProtocols, resp_wifi_set_protocols,
-			RpcReqWifiSetProtocols, req_wifi_set_protocols,
-			rpc__resp__wifi_set_protocols__init);
+	RpcReqWifiSetProtocols *req_payload = req->req_wifi_set_protocols;
+	RpcRespWifiSetProtocols *resp_payload = resp->resp_wifi_set_protocols;
 
 	RPC_RET_FAIL_IF(!req_payload->protocols);
 
@@ -492,9 +445,8 @@ esp_err_t req_wifi_set_protocols(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_get_protocols(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiGetProtocols, resp_wifi_get_protocols,
-			RpcReqWifiGetProtocols, req_wifi_get_protocols,
-			rpc__resp__wifi_get_protocols__init);
+	RpcReqWifiGetProtocols *req_payload = req->req_wifi_get_protocols;
+	RpcRespWifiGetProtocols *resp_payload = resp->resp_wifi_get_protocols;
 
 	wifi_interface_t ifx;
 	ifx = req_payload->ifx;
@@ -515,9 +467,8 @@ err:
 
 esp_err_t req_wifi_set_bandwidths(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiSetBandwidths, resp_wifi_set_bandwidths,
-			RpcReqWifiSetBandwidths, req_wifi_set_bandwidths,
-			rpc__resp__wifi_set_bandwidths__init);
+	RpcReqWifiSetBandwidths *req_payload = req->req_wifi_set_bandwidths;
+	RpcRespWifiSetBandwidths *resp_payload = resp->resp_wifi_set_bandwidths;
 
 	RPC_RET_FAIL_IF(!req_payload->bandwidths);
 
@@ -539,9 +490,8 @@ esp_err_t req_wifi_set_bandwidths(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_get_bandwidths(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiGetBandwidths, resp_wifi_get_bandwidths,
-			RpcReqWifiGetBandwidths, req_wifi_get_bandwidths,
-			rpc__resp__wifi_get_bandwidths__init);
+	RpcReqWifiGetBandwidths *req_payload = req->req_wifi_get_bandwidths;
+	RpcRespWifiGetBandwidths *resp_payload = resp->resp_wifi_get_bandwidths;
 
 	wifi_interface_t ifx;
 	ifx = req_payload->ifx;
@@ -563,9 +513,8 @@ err:
 
 esp_err_t req_wifi_set_band(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiSetBand, resp_wifi_set_band,
-			RpcReqWifiSetBand, req_wifi_set_band,
-			rpc__resp__wifi_set_band__init);
+	RpcReqWifiSetBand *req_payload = req->req_wifi_set_band;
+	RpcRespWifiSetBand *resp_payload = resp->resp_wifi_set_band;
 
 	wifi_band_t band;
 	band = req_payload->band;
@@ -577,9 +526,7 @@ esp_err_t req_wifi_set_band(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_get_band(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiGetBand, resp_wifi_get_band,
-			RpcReqWifiGetBand, req_wifi_get_band,
-			rpc__resp__wifi_get_band__init);
+	RpcRespWifiGetBand *resp_payload = resp->resp_wifi_get_band;
 
 	wifi_band_t band = 0;
 	RPC_RET_FAIL_IF(esp_wifi_get_band(&band));
@@ -593,9 +540,8 @@ esp_err_t req_wifi_get_band(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_set_band_mode(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiSetBandMode, resp_wifi_set_bandmode,
-			RpcReqWifiSetBandMode, req_wifi_set_bandmode,
-			rpc__resp__wifi_set_band_mode__init);
+	RpcReqWifiSetBandMode *req_payload = req->req_wifi_set_bandmode;
+	RpcRespWifiSetBandMode *resp_payload = resp->resp_wifi_set_bandmode;
 
 	wifi_band_mode_t band_mode;
 	band_mode = req_payload->bandmode;
@@ -609,9 +555,7 @@ esp_err_t req_wifi_set_band_mode(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_get_band_mode(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiGetBandMode, resp_wifi_get_bandmode,
-			RpcReqWifiGetBandMode, req_wifi_get_bandmode,
-			rpc__resp__wifi_get_band_mode__init);
+	RpcRespWifiGetBandMode *resp_payload = resp->resp_wifi_get_bandmode;
 
 	wifi_band_mode_t band_mode = 0;
 	RPC_RET_FAIL_IF(esp_wifi_get_band_mode(&band_mode));
@@ -628,9 +572,8 @@ esp_err_t req_wifi_get_band_mode(Rpc *req, Rpc *resp, void *priv_data)
 esp_err_t req_wifi_set_max_tx_power(Rpc *req,
 		Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiSetMaxTxPower, resp_set_wifi_max_tx_power,
-			RpcReqWifiSetMaxTxPower, req_set_wifi_max_tx_power,
-			rpc__resp__wifi_set_max_tx_power__init);
+	RpcReqWifiSetMaxTxPower *req_payload = req->req_set_wifi_max_tx_power;
+	RpcRespWifiSetMaxTxPower *resp_payload = resp->resp_set_wifi_max_tx_power;
 	RPC_RET_FAIL_IF(esp_wifi_set_max_tx_power(req_payload->power));
 	return ESP_OK;
 }
@@ -641,9 +584,7 @@ esp_err_t req_wifi_get_max_tx_power(Rpc *req,
 {
 	int8_t power = 0;
 
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiGetMaxTxPower, resp_get_wifi_max_tx_power,
-			RpcReqWifiGetMaxTxPower, req_get_wifi_max_tx_power,
-			rpc__resp__wifi_get_max_tx_power__init);
+	RpcRespWifiGetMaxTxPower *resp_payload = resp->resp_get_wifi_max_tx_power;
 	RPC_RET_FAIL_IF(esp_wifi_get_max_tx_power(&power));
 	resp_payload->power = power;
 	return ESP_OK;
@@ -651,9 +592,8 @@ esp_err_t req_wifi_get_max_tx_power(Rpc *req,
 
 esp_err_t req_wifi_set_inactive_time(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiSetInactiveTime, resp_wifi_set_inactive_time,
-			RpcReqWifiSetInactiveTime, req_wifi_set_inactive_time,
-			rpc__resp__wifi_set_inactive_time__init);
+	RpcReqWifiSetInactiveTime *req_payload = req->req_wifi_set_inactive_time;
+	RpcRespWifiSetInactiveTime *resp_payload = resp->resp_wifi_set_inactive_time;
 
 	wifi_interface_t ifx = req_payload->ifx;
 	uint16_t sec = req_payload->sec;
@@ -665,9 +605,8 @@ esp_err_t req_wifi_set_inactive_time(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_get_inactive_time(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiGetInactiveTime, resp_wifi_get_inactive_time,
-			RpcReqWifiGetInactiveTime, req_wifi_get_inactive_time,
-			rpc__resp__wifi_get_inactive_time__init);
+	RpcReqWifiGetInactiveTime *req_payload = req->req_wifi_get_inactive_time;
+	RpcRespWifiGetInactiveTime *resp_payload = resp->resp_wifi_get_inactive_time;
 
 	wifi_interface_t ifx = req_payload->ifx;
 	uint16_t sec = 0;
@@ -681,9 +620,8 @@ esp_err_t req_wifi_get_inactive_time(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_disable_pmf_config(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiDisablePmfConfig, resp_wifi_disable_pmf_config,
-			RpcReqWifiDisablePmfConfig, req_wifi_disable_pmf_config,
-			rpc__resp__wifi_disable_pmf_config__init);
+	RpcReqWifiDisablePmfConfig *req_payload = req->req_wifi_disable_pmf_config;
+	RpcRespWifiDisablePmfConfig *resp_payload = resp->resp_wifi_disable_pmf_config;
 
 	wifi_interface_t ifx = req_payload->ifx;
 

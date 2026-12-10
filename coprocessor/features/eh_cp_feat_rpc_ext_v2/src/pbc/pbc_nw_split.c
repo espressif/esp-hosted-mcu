@@ -33,9 +33,8 @@ static const char *TAG = "mcu_nw_split_rpc";
 /* Get DHCP/DNS status handler */
 esp_err_t req_get_dhcp_dns_status(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespGetDhcpDnsStatus, resp_get_dhcp_dns,
-			RpcReqGetDhcpDnsStatus, req_get_dhcp_dns,
-			rpc__resp__get_dhcp_dns_status__init);
+	RpcReqGetDhcpDnsStatus *req_payload = req->req_get_dhcp_dns;
+	RpcRespGetDhcpDnsStatus *resp_payload = resp->resp_get_dhcp_dns;
 
 	{
 		eh_cp_feat_nw_split_status_t status = {0};
@@ -67,9 +66,8 @@ esp_err_t req_get_dhcp_dns_status(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_set_dhcp_dns_status(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespSetDhcpDnsStatus, resp_set_dhcp_dns,
-			RpcReqSetDhcpDnsStatus, req_set_dhcp_dns,
-			rpc__resp__set_dhcp_dns_status__init);
+	RpcReqSetDhcpDnsStatus *req_payload = req->req_set_dhcp_dns;
+	RpcRespSetDhcpDnsStatus *resp_payload = resp->resp_set_dhcp_dns;
 
 	{
 		uint8_t iface = req_payload->iface;

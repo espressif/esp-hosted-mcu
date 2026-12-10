@@ -49,9 +49,8 @@ static const char* TAG = "ehcp_wifi_rpc";
 #if EH_CP_WIFI_HE_GT_IDF_5_3
 esp_err_t req_wifi_sta_twt_config(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiStaTwtConfig, resp_wifi_sta_twt_config,
-			RpcReqWifiStaTwtConfig, req_wifi_sta_twt_config,
-			rpc__resp__wifi_sta_twt_config__init);
+	RpcReqWifiStaTwtConfig *req_payload = req->req_wifi_sta_twt_config;
+	RpcRespWifiStaTwtConfig *resp_payload = resp->resp_wifi_sta_twt_config;
 
 	/* config is an optional nested message; reject NULL rather than deref. */
 	RPC_RET_FAIL_IF(!req_payload->config);
@@ -75,9 +74,8 @@ esp_err_t req_wifi_sta_itwt_setup(Rpc *req, Rpc *resp, void *priv_data)
 	wifi_twt_setup_config_t cfg = {0};
   #endif
 
-	RPC_TEMPLATE(RpcRespWifiStaItwtSetup, resp_wifi_sta_itwt_setup,
-			RpcReqWifiStaItwtSetup, req_wifi_sta_itwt_setup,
-			rpc__resp__wifi_sta_itwt_setup__init);
+	RpcReqWifiStaItwtSetup *req_payload = req->req_wifi_sta_itwt_setup;
+	RpcRespWifiStaItwtSetup *resp_payload = resp->resp_wifi_sta_itwt_setup;
 
   #if EH_CP_WIFI_HE_GT_IDF_5_3
 	wifi_itwt_setup_config_t * p_a_cfg = &cfg;
@@ -102,9 +100,8 @@ esp_err_t req_wifi_sta_itwt_setup(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_sta_itwt_teardown(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiStaItwtTeardown, resp_wifi_sta_itwt_teardown,
-			RpcReqWifiStaItwtTeardown, req_wifi_sta_itwt_teardown,
-			rpc__resp__wifi_sta_itwt_teardown__init);
+	RpcReqWifiStaItwtTeardown *req_payload = req->req_wifi_sta_itwt_teardown;
+	RpcRespWifiStaItwtTeardown *resp_payload = resp->resp_wifi_sta_itwt_teardown;
 
 	int flow_id = req_payload->flow_id;
 
@@ -115,9 +112,8 @@ esp_err_t req_wifi_sta_itwt_teardown(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_sta_itwt_suspend(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiStaItwtSuspend, resp_wifi_sta_itwt_suspend,
-			RpcReqWifiStaItwtSuspend, req_wifi_sta_itwt_suspend,
-			rpc__resp__wifi_sta_itwt_suspend__init);
+	RpcReqWifiStaItwtSuspend *req_payload = req->req_wifi_sta_itwt_suspend;
+	RpcRespWifiStaItwtSuspend *resp_payload = resp->resp_wifi_sta_itwt_suspend;
 
 	int flow_id = req_payload->flow_id;
 	int suspend_time_ms = req_payload->suspend_time_ms;
@@ -129,9 +125,7 @@ esp_err_t req_wifi_sta_itwt_suspend(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_sta_itwt_get_flow_id_status(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiStaItwtGetFlowIdStatus, resp_wifi_sta_itwt_get_flow_id_status,
-			RpcReqWifiStaItwtGetFlowIdStatus, req_wifi_sta_itwt_get_flow_id_status,
-			rpc__resp__wifi_sta_itwt_get_flow_id_status__init);
+	RpcRespWifiStaItwtGetFlowIdStatus *resp_payload = resp->resp_wifi_sta_itwt_get_flow_id_status;
 
 	int flow_id_bitmap = 0;
 
@@ -144,9 +138,8 @@ esp_err_t req_wifi_sta_itwt_get_flow_id_status(Rpc *req, Rpc *resp, void *priv_d
 
 esp_err_t req_wifi_sta_itwt_send_probe_req(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiStaItwtSendProbeReq, resp_wifi_sta_itwt_send_probe_req,
-			RpcReqWifiStaItwtSendProbeReq, req_wifi_sta_itwt_send_probe_req,
-			rpc__resp__wifi_sta_itwt_send_probe_req__init);
+	RpcReqWifiStaItwtSendProbeReq *req_payload = req->req_wifi_sta_itwt_send_probe_req;
+	RpcRespWifiStaItwtSendProbeReq *resp_payload = resp->resp_wifi_sta_itwt_send_probe_req;
 
 	int timeout_ms = req_payload->timeout_ms;
 
@@ -157,9 +150,8 @@ esp_err_t req_wifi_sta_itwt_send_probe_req(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_sta_itwt_set_target_wake_time_offset(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespWifiStaItwtSetTargetWakeTimeOffset, resp_wifi_sta_itwt_set_target_wake_time_offset,
-			RpcReqWifiStaItwtSetTargetWakeTimeOffset, req_wifi_sta_itwt_set_target_wake_time_offset,
-			rpc__resp__wifi_sta_itwt_set_target_wake_time_offset__init);
+	RpcReqWifiStaItwtSetTargetWakeTimeOffset *req_payload = req->req_wifi_sta_itwt_set_target_wake_time_offset;
+	RpcRespWifiStaItwtSetTargetWakeTimeOffset *resp_payload = resp->resp_wifi_sta_itwt_set_target_wake_time_offset;
 
 	int offset_us = req_payload->offset_us;
 

@@ -18,9 +18,8 @@ static const char *TAG = "mcu_ctx_rpc";
 /* One case per eh_ctx_type_t; a type this build lacks answers ESP_ERR_NOT_SUPPORTED. */
 esp_err_t req_set_context(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespSetContext, resp_set_context,
-			RpcReqSetContext, req_set_context,
-			rpc__resp__set_context__init);
+	RpcReqSetContext *req_payload = req->req_set_context;
+	RpcRespSetContext *resp_payload = resp->resp_set_context;
 
 	(void)priv_data;
 	resp_payload->type = req_payload->type;

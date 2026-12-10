@@ -21,9 +21,8 @@ static const char *TAG = "rpc_gpio";
 
 esp_err_t req_gpio_config(Rpc *req, Rpc *resp, void *priv_data)
 {
-    RPC_TEMPLATE(RpcRespGpioConfig, resp_gpio_config,
-            RpcReqGpioConfig, req_gpio_config,
-            rpc__resp__gpio_config__init);
+    RpcReqGpioConfig *req_payload = req->req_gpio_config;
+    RpcRespGpioConfig *resp_payload = resp->resp_gpio_config;
 
     gpio_config_t config = {0};
     config.mode = req_payload->config->mode;
@@ -60,9 +59,8 @@ esp_err_t req_gpio_config(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_gpio_reset_pin(Rpc *req, Rpc *resp, void *priv_data)
 {
-    RPC_TEMPLATE(RpcRespGpioResetPin, resp_gpio_reset,
-            RpcReqGpioResetPin, req_gpio_reset_pin,
-            rpc__resp__gpio_reset_pin__init);
+    RpcReqGpioResetPin *req_payload = req->req_gpio_reset_pin;
+    RpcRespGpioResetPin *resp_payload = resp->resp_gpio_reset;
 
     gpio_num_t gpio_num = req_payload->gpio_num;
     ESP_LOGD(TAG, "RPC req_gpio_reset_pin: gpio=%d", (int)gpio_num);
@@ -76,9 +74,8 @@ esp_err_t req_gpio_reset_pin(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_gpio_set_level(Rpc *req, Rpc *resp, void *priv_data)
 {
-    RPC_TEMPLATE(RpcRespGpioSetLevel, resp_gpio_set_level,
-            RpcReqGpioSetLevel, req_gpio_set_level,
-            rpc__resp__gpio_set_level__init);
+    RpcReqGpioSetLevel *req_payload = req->req_gpio_set_level;
+    RpcRespGpioSetLevel *resp_payload = resp->resp_gpio_set_level;
 
     gpio_num_t gpio_num = req_payload->gpio_num;
     uint32_t level = req_payload->level;
@@ -94,9 +91,8 @@ esp_err_t req_gpio_set_level(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_gpio_get_level(Rpc *req, Rpc *resp, void *priv_data)
 {
-    RPC_TEMPLATE(RpcRespGpioGetLevel, resp_gpio_get_level,
-            RpcReqGpioGetLevel, req_gpio_get_level,
-            rpc__resp__gpio_get_level__init);
+    RpcReqGpioGetLevel *req_payload = req->req_gpio_get_level;
+    RpcRespGpioGetLevel *resp_payload = resp->resp_gpio_get_level;
 
     gpio_num_t gpio_num = req_payload->gpio_num;
     ESP_LOGD(TAG, "RPC req_gpio_get_level: gpio=%d", (int)gpio_num);
@@ -110,9 +106,8 @@ esp_err_t req_gpio_get_level(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_gpio_set_direction(Rpc *req, Rpc *resp, void *priv_data)
 {
-    RPC_TEMPLATE(RpcRespGpioSetDirection, resp_gpio_set_direction,
-            RpcReqGpioSetDirection, req_gpio_set_direction,
-            rpc__resp__gpio_set_direction__init);
+    RpcReqGpioSetDirection *req_payload = req->req_gpio_set_direction;
+    RpcRespGpioSetDirection *resp_payload = resp->resp_gpio_set_direction;
 
     gpio_num_t gpio_num = req_payload->gpio_num;
     gpio_mode_t mode = req_payload->mode;
@@ -128,9 +123,8 @@ esp_err_t req_gpio_set_direction(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_gpio_input_enable(Rpc *req, Rpc *resp, void *priv_data)
 {
-    RPC_TEMPLATE(RpcRespGpioInputEnable, resp_gpio_input_enable,
-            RpcReqGpioInputEnable, req_gpio_input_enable,
-            rpc__resp__gpio_input_enable__init);
+    RpcReqGpioInputEnable *req_payload = req->req_gpio_input_enable;
+    RpcRespGpioInputEnable *resp_payload = resp->resp_gpio_input_enable;
 
     gpio_num_t gpio_num = req_payload->gpio_num;
     ESP_LOGD(TAG, "RPC req_gpio_input_enable: gpio=%d", (int)gpio_num);
@@ -144,9 +138,8 @@ esp_err_t req_gpio_input_enable(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_gpio_set_pull_mode(Rpc *req, Rpc *resp, void *priv_data)
 {
-    RPC_TEMPLATE(RpcRespGpioSetPullMode, resp_gpio_set_pull_mode,
-            RpcReqGpioSetPullMode, req_gpio_set_pull_mode,
-            rpc__resp__gpio_set_pull_mode__init);
+    RpcReqGpioSetPullMode *req_payload = req->req_gpio_set_pull_mode;
+    RpcRespGpioSetPullMode *resp_payload = resp->resp_gpio_set_pull_mode;
 
     gpio_num_t gpio_num = req_payload->gpio_num;
     gpio_pull_mode_t pull_mode = req_payload->pull;

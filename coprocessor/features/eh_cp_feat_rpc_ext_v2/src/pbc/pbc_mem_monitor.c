@@ -31,9 +31,8 @@ esp_err_t req_mem_monitor(Rpc *req, Rpc *resp, void *priv_data)
     eh_cp_mem_monitor_req_t r = {0};
     eh_cp_mem_monitor_stats_t st = {0};
 
-    RPC_TEMPLATE(RpcRespMemMonitor, resp_mem_monitor,
-            RpcReqMemMonitor, req_mem_monitor,
-            rpc__resp__mem_monitor__init);
+    RpcReqMemMonitor *req_payload = req->req_mem_monitor;
+    RpcRespMemMonitor *resp_payload = resp->resp_mem_monitor;
 
     r.config = req_payload->config;
     r.report_always = req_payload->report_always;

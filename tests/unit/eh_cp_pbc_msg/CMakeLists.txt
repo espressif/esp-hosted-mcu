@@ -1,5 +1,5 @@
-# Off-target ownership test of the CP protobuf-c message helper
-# (src/pbc/pbc_buf.c). AddressSanitizer flags a free of a
+# Off-target test of the CP protobuf-c message helper (src/pbc/pbc_buf.c):
+# payload setup by msg id, and ownership. AddressSanitizer flags a free of a
 # borrowed field; on Linux it also reports owned memory that is not freed.
 #
 #   cmake -S tests/unit/eh_cp_pbc_msg -B build_unit_pbc_msg && cmake --build build_unit_pbc_msg && ctest --test-dir build_unit_pbc_msg
@@ -28,6 +28,9 @@ target_include_directories(test_eh_cp_pbc_msg PRIVATE
 )
 set_source_files_properties(test_eh_cp_pbc_msg.c ${EXT_V2}/src/pbc/pbc_buf.c
     PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror")
+# The test makes the helper's calloc fail on demand.
+set_source_files_properties(${EXT_V2}/src/pbc/pbc_buf.c
+    PROPERTIES COMPILE_DEFINITIONS "calloc=test_calloc")
 
 include(CheckCCompilerFlag)
 set(CMAKE_REQUIRED_LINK_OPTIONS -fsanitize=address)

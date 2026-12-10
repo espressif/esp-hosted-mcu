@@ -6,7 +6,11 @@
 
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
+#include "esp_log.h"
 #include "eh_cp_feat_rpc_ext_v2_pbc_msg.h"
+
+static const char *TAG = "ehcp_pbc_msg";
 
 #define PBC_BORROW_MAX 2
 
@@ -27,6 +31,34 @@ Rpc *eh_cp_pbc_msg_new(void)
     }
     rpc__init(&m->msg);
     return &m->msg;
+}
+
+/* The payload field number of a message is its msg id. The new payload is
+ * stored as protobuf-c's unpack stores one: a ProtobufCMessage pointer. */
+esp_err_t eh_cp_pbc_payloads(const Rpc *req, Rpc *resp, bool need_payload)
+{
+    const ProtobufCFieldDescriptor *f =
+        protobuf_c_message_descriptor_get_field(&rpc__descriptor, resp->msg_id);
+    const ProtobufCMessageDescriptor *d;
+    ProtobufCMessage *m;
+
+    if (need_payload && req->payload_case == RPC__PAYLOAD__NOT_SET) {
+        ESP_LOGE(TAG, "Invalid parameters");
+        return ESP_FAIL;
+    }
+    if (!f || f->type != PROTOBUF_C_TYPE_MESSAGE) {
+        ESP_LOGE(TAG, "No payload field for resp 0x%x", (unsigned)resp->msg_id);
+        return ESP_ERR_NOT_FOUND;
+    }
+    d = f->descriptor;
+    m = calloc(1, d->sizeof_message);
+    if (!m) {
+        ESP_LOGE(TAG, "Failed to alloc mem for resp 0x%x", (unsigned)resp->msg_id);
+        return ESP_ERR_NO_MEM;
+    }
+    protobuf_c_message_init(d, m);
+    memcpy((uint8_t *)resp + f->offset, &m, sizeof(m));
+    return ESP_OK;
 }
 
 esp_err_t eh_cp_pbc_set_buf(Rpc *msg, ProtobufCBinaryData *field, const void *ptr, size_t len)

@@ -12,14 +12,11 @@
 #include "eh_cp_transport_gpio_pin_guard.h"
 #include "esp_coexist.h"
 #include "driver/gpio.h"
-#include "esp_log.h"
 #endif
 #endif
 
 #if EH_CP_FEAT_RPC_EXT_V2_READY
 #if EH_CP_FEAT_CP_EXT_COEX_READY
-static const char *TAG = "rpc_ext_coex";
-
 _Static_assert(EH_CP_EXT_COEX_SET_GPIO_PIN == RPC__EXT_COEX_CMD__SetGpioPin &&
 	EH_CP_EXT_COEX_DISABLE == RPC__EXT_COEX_CMD__Disable &&
 	EH_CP_EXT_COEX_SET_WORK_MODE == RPC__EXT_COEX_CMD__SetWorkMode &&
@@ -29,9 +26,8 @@ _Static_assert(EH_CP_EXT_COEX_SET_GPIO_PIN == RPC__EXT_COEX_CMD__SetGpioPin &&
 
 esp_err_t req_ext_coex(Rpc *req, Rpc *resp, void *priv_data)
 {
-    RPC_TEMPLATE(RpcRespExtCoex, resp_ext_coex,
-            RpcReqExtCoex, req_ext_coex,
-            rpc__resp__ext_coex__init);
+    RpcReqExtCoex *req_payload = req->req_ext_coex;
+    RpcRespExtCoex *resp_payload = resp->resp_ext_coex;
 
     const eh_cp_ext_coex_req_t r = {
         .cmd = req_payload->cmd,

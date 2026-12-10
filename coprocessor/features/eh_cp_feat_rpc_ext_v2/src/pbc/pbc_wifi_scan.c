@@ -53,9 +53,8 @@ esp_err_t req_wifi_scan_start(Rpc *req, Rpc *resp, void *priv_data)
 	wifi_scan_config_t * p_a = &scan_conf;
 	wifi_scan_time_t *p_a_st = &p_a->scan_time;
 
-	RPC_TEMPLATE(RpcRespWifiScanStart, resp_wifi_scan_start,
-			RpcReqWifiScanStart, req_wifi_scan_start,
-			rpc__resp__wifi_scan_start__init);
+	RpcReqWifiScanStart *req_payload = req->req_wifi_scan_start;
+	RpcRespWifiScanStart *resp_payload = resp->resp_wifi_scan_start;
 
 	p_c = req_payload->config;
 
@@ -105,9 +104,7 @@ esp_err_t req_wifi_scan_get_ap_num(Rpc *req, Rpc *resp, void *priv_data)
 	uint16_t number = 0;
 	int ret = 0;
 
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiScanGetApNum, resp_wifi_scan_get_ap_num,
-			RpcReqWifiScanGetApNum, req_wifi_scan_get_ap_num,
-			rpc__resp__wifi_scan_get_ap_num__init);
+	RpcRespWifiScanGetApNum *resp_payload = resp->resp_wifi_scan_get_ap_num;
 
 	ret = esp_wifi_scan_get_ap_num(&number);
 	RPC_RET_FAIL_IF(ret);
@@ -159,9 +156,7 @@ esp_err_t req_wifi_scan_get_ap_record(Rpc *req, Rpc *resp, void *priv_data)
 	int ret = 0;
 	wifi_ap_record_t *p_a_ap = NULL;
 
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiScanGetApRecord, resp_wifi_scan_get_ap_record,
-			RpcReqWifiScanGetApRecord, req_wifi_scan_get_ap_record,
-			rpc__resp__wifi_scan_get_ap_record__init);
+	RpcRespWifiScanGetApRecord *resp_payload = resp->resp_wifi_scan_get_ap_record;
 
 	p_a_ap = (wifi_ap_record_t *)calloc(1, sizeof(wifi_ap_record_t));
 	RPC_RET_FAIL_IF(!p_a_ap);
@@ -196,9 +191,8 @@ esp_err_t req_wifi_scan_get_ap_records(Rpc *req, Rpc *resp, void *priv_data)
 
 	wifi_ap_record_t *p_a_ap_list = NULL;
 
-	RPC_TEMPLATE(RpcRespWifiScanGetApRecords, resp_wifi_scan_get_ap_records,
-			RpcReqWifiScanGetApRecords, req_wifi_scan_get_ap_records,
-			rpc__resp__wifi_scan_get_ap_records__init);
+	RpcReqWifiScanGetApRecords *req_payload = req->req_wifi_scan_get_ap_records;
+	RpcRespWifiScanGetApRecords *resp_payload = resp->resp_wifi_scan_get_ap_records;
 
 	EH_ASSIGN_NARROW(number, req_payload->number);
 	ret = eh_cp_wifi_scan_ap_list_get(&number, &p_a_ap_list);
@@ -242,9 +236,7 @@ esp_err_t req_wifi_sta_get_ap_info(Rpc *req, Rpc *resp, void *priv_data)
 	int ret = 0;
 	wifi_ap_record_t p_a_ap_info = {0};
 
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiStaGetApInfo, resp_wifi_sta_get_ap_info,
-			RpcReqWifiStaGetApInfo, req_wifi_sta_get_ap_info,
-			rpc__resp__wifi_sta_get_ap_info__init);
+	RpcRespWifiStaGetApInfo *resp_payload = resp->resp_wifi_sta_get_ap_info;
 
 
 	RPC_RET_FAIL_IF(esp_wifi_sta_get_ap_info(&p_a_ap_info));

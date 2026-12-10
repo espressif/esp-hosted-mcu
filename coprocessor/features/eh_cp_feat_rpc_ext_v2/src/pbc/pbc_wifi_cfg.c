@@ -53,9 +53,8 @@ esp_err_t req_wifi_init(Rpc *req, Rpc *resp, void *priv_data)
 	wifi_init_config_t host = cfg;
 	WifiInitConfig *c;
 
-	RPC_TEMPLATE(RpcRespWifiInit, resp_wifi_init,
-			RpcReqWifiInit, req_wifi_init,
-			rpc__resp__wifi_init__init);
+	RpcReqWifiInit *req_payload = req->req_wifi_init;
+	RpcRespWifiInit *resp_payload = resp->resp_wifi_init;
 
 	RPC_RET_FAIL_IF(!req_payload->cfg);
 	c = req_payload->cfg;
@@ -100,9 +99,7 @@ esp_err_t req_wifi_init(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_wifi_deinit(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiDeinit, resp_wifi_deinit,
-			RpcReqWifiDeinit, req_wifi_deinit,
-			rpc__resp__wifi_deinit__init);
+	RpcRespWifiDeinit *resp_payload = resp->resp_wifi_deinit;
 
 #if EH_CP_FEAT_WIFI_EXT_ENT_READY
 	eh_cp_feat_wifi_ext_ent_clear_ca_cert();
@@ -117,9 +114,8 @@ esp_err_t req_wifi_set_config(Rpc *req, Rpc *resp, void *priv_data)
 {
 	wifi_config_t cfg = {0};
 
-	RPC_TEMPLATE(RpcRespWifiSetConfig, resp_wifi_set_config,
-			RpcReqWifiSetConfig, req_wifi_set_config,
-			rpc__resp__wifi_set_config__init);
+	RpcReqWifiSetConfig *req_payload = req->req_wifi_set_config;
+	RpcRespWifiSetConfig *resp_payload = resp->resp_wifi_set_config;
 
 	RPC_RET_FAIL_IF((req_payload->iface != WIFI_IF_STA) &&
 			(req_payload->iface != WIFI_IF_AP));
@@ -214,194 +210,13 @@ esp_err_t req_wifi_set_config(Rpc *req, Rpc *resp, void *priv_data)
 	return ESP_OK;
 }
 
-#if 0
 esp_err_t req_wifi_get_config(Rpc *req, Rpc *resp, void *priv_data)
 {
 	wifi_interface_t iface;
 	wifi_config_t cfg = {0};
 
-	RPC_TEMPLATE(RpcRespWifiGetConfig, resp_wifi_get_config,
-			RpcReqWifiGetConfig, req_wifi_get_config,
-			rpc__resp__wifi_get_config__init);
-
-	iface = req_payload->iface;
-	resp_payload->iface = iface;
-	RPC_RET_FAIL_IF(iface > WIFI_IF_AP);
-	RPC_RET_FAIL_IF(esp_wifi_get_config(iface, &cfg));
-
-	RPC_ALLOC_ELEMENT(WifiConfig, resp_payload->cfg, wifi_config__init);
-	switch (iface) {
-
-	case WIFI_IF_STA: {
-		wifi_sta_config_t * p_a_sta = &(cfg.sta);
-		resp_payload->cfg->u_case = WIFI_CONFIG__U_STA;
-
-		RPC_ALLOC_ELEMENT(WifiStaConfig, resp_payload->cfg->sta, wifi_sta_config__init);
-
-		WifiStaConfig * p_c_sta = resp_payload->cfg->sta;
-		RPC_RESP_COPY_STR(p_c_sta->ssid, p_a_sta->ssid, SSID_LENGTH);
-		RPC_RESP_COPY_STR(p_c_sta->password, p_a_sta->password, PASSWORD_LENGTH);
-		p_c_sta->scan_method = p_a_sta->scan_method;
-		p_c_sta->bssid_set = p_a_sta->bssid_set;
-		RPC_RESP_COPY_BYTES(p_c_sta->bssid, p_a_sta->bssid, BSSID_BYTES_SIZE);
-		p_c_sta->channel = p_a_sta->channel;
-		p_c_sta->listen_interval = p_a_sta->listen_interval;
-		p_c_sta->sort_method = p_a_sta->sort_method;
-		RPC_ALLOC_ELEMENT(WifiScanThreshold, p_c_sta->threshold, wifi_scan_threshold__init);
-		p_c_sta->threshold->rssi = p_a_sta->threshold.rssi;
-		p_c_sta->threshold->authmode = p_a_sta->threshold.authmode;
-#if EH_CP_WIFI_GOT_RSSI_5G_ADJ
-		p_c_sta->threshold->rssi_5g_adjustment = p_a_sta->threshold.rssi_5g_adjustment;
-#endif
-		RPC_ALLOC_ELEMENT(WifiPmfConfig, p_c_sta->pmf_cfg, wifi_pmf_config__init);
-		p_c_sta->pmf_cfg->capable = p_a_sta->pmf_cfg.capable;
-		p_c_sta->pmf_cfg->required = p_a_sta->pmf_cfg.required;
-
-		if (p_a_sta->rm_enabled)
-			EH_CP_SET_BIT(WIFI_STA_CONFIG_1_rm_enabled, p_c_sta->bitmask);
-
-		if (p_a_sta->btm_enabled)
-			EH_CP_SET_BIT(WIFI_STA_CONFIG_1_btm_enabled, p_c_sta->bitmask);
-
-		if (p_a_sta->mbo_enabled)
-			EH_CP_SET_BIT(WIFI_STA_CONFIG_1_mbo_enabled, p_c_sta->bitmask);
-
-		if (p_a_sta->ft_enabled)
-			EH_CP_SET_BIT(WIFI_STA_CONFIG_1_ft_enabled, p_c_sta->bitmask);
-
-		if (p_a_sta->owe_enabled)
-			EH_CP_SET_BIT(WIFI_STA_CONFIG_1_owe_enabled, p_c_sta->bitmask);
-
-		if (p_a_sta->transition_disable)
-			EH_CP_SET_BIT(WIFI_STA_CONFIG_1_transition_disable, p_c_sta->bitmask);
-#if EH_CP_WIFI_GOT_WPA3_COMPATIBLE_MODE
-		if (p_a_sta->disable_wpa3_compatible_mode)
-			EH_CP_SET_BIT(WIFI_STA_CONFIG_1_disable_wpa3_compat, p_c_sta->bitmask);
-#endif
-
-#if EH_CP_DECODE_WIFI_RESERVED_FIELD
-#if EH_CP_WIFI_NEW_RESERVED_FIELDS
-		WIFI_STA_CONFIG_1_SET_RESERVED_VAL(p_a_sta->reserved1, p_c_sta->bitmask);
-#else
-		WIFI_STA_CONFIG_1_SET_RESERVED_VAL(p_a_sta->reserved, p_c_sta->bitmask);
-#endif
-#endif
-
-		p_c_sta->sae_pwe_h2e = p_a_sta->sae_pwe_h2e;
-		p_c_sta->sae_pk_mode = p_a_sta->sae_pk_mode;
-		p_c_sta->failure_retry_cnt = p_a_sta->failure_retry_cnt;
-
-		/* HE field handling */
-		if (p_a_sta->he_dcm_set)
-			EH_CP_SET_BIT(WIFI_STA_CONFIG_2_he_dcm_set_BIT, p_c_sta->he_bitmask);
-
-		/* WIFI_STA_CONFIG_2_he_dcm_max_constellation_tx is two bits wide */
-		if (p_a_sta->he_dcm_max_constellation_tx & 0x03) {
-			p_c_sta->he_bitmask |= (p_a_sta->he_dcm_max_constellation_tx & 0x03) << WIFI_STA_CONFIG_2_he_dcm_max_constellation_tx_BITS;
-		}
-		/* WIFI_STA_CONFIG_2_he_dcm_max_constellation_rx is two bits wide */
-		if (p_a_sta->he_dcm_max_constellation_rx & 0x03) {
-			p_c_sta->he_bitmask |= (p_a_sta->he_dcm_max_constellation_rx & 0x03) << WIFI_STA_CONFIG_2_he_dcm_max_constellation_rx_BITS;
-		}
-
-		if (p_a_sta->he_mcs9_enabled)
-			EH_CP_SET_BIT(WIFI_STA_CONFIG_2_he_mcs9_enabled_BIT, p_c_sta->he_bitmask);
-
-		if (p_a_sta->he_su_beamformee_disabled)
-			EH_CP_SET_BIT(WIFI_STA_CONFIG_2_he_su_beamformee_disabled_BIT, p_c_sta->he_bitmask);
-
-		if (p_a_sta->he_trig_su_bmforming_feedback_disabled)
-			EH_CP_SET_BIT(WIFI_STA_CONFIG_2_he_trig_su_bmforming_feedback_disabled_BIT, p_c_sta->he_bitmask);
-
-		if (p_a_sta->he_trig_mu_bmforming_partial_feedback_disabled)
-			EH_CP_SET_BIT(WIFI_STA_CONFIG_2_he_trig_mu_bmforming_partial_feedback_disabled_BIT, p_c_sta->he_bitmask);
-
-		if (p_a_sta->he_trig_cqi_feedback_disabled)
-			EH_CP_SET_BIT(WIFI_STA_CONFIG_2_he_trig_cqi_feedback_disabled_BIT, p_c_sta->he_bitmask);
-
-#if EH_CP_WIFI_GOT_STA_VHT_CFG
-		if (p_a_sta->vht_su_beamformee_disabled)
-			EH_CP_SET_BIT(WIFI_STA_CONFIG_2_vht_su_beamformee_disabled, p_c_sta->he_bitmask);
-
-		if (p_a_sta->vht_mu_beamformee_disabled)
-			EH_CP_SET_BIT(WIFI_STA_CONFIG_2_vht_mu_beamformee_disabled, p_c_sta->he_bitmask);
-
-		if (p_a_sta->vht_mcs8_enabled)
-			EH_CP_SET_BIT(WIFI_STA_CONFIG_2_vht_mcs8_enabled, p_c_sta->he_bitmask);
-#endif
-#if EH_CP_WIFI_GOT_STA_MAX_BW_NEG
-		if (p_a_sta->max_bandwidth_negotiation_enabled_2g)
-			EH_CP_SET_BIT(WIFI_STA_CONFIG_2_max_bandwidth_negotiation_enabled_2g_BIT, p_c_sta->he_bitmask);
-
-		if (p_a_sta->max_bandwidth_negotiation_enabled_5g)
-			EH_CP_SET_BIT(WIFI_STA_CONFIG_2_max_bandwidth_negotiation_enabled_5g_BIT, p_c_sta->he_bitmask);
-#endif
-
-#if EH_CP_DECODE_WIFI_RESERVED_FIELD
-#if EH_CP_WIFI_NEW_RESERVED_FIELDS
-		WIFI_STA_CONFIG_2_SET_RESERVED_VAL(p_a_sta->reserved2, p_c_sta->he_bitmask);
-#else
-		WIFI_STA_CONFIG_2_SET_RESERVED_VAL(p_a_sta->he_reserved, p_c_sta->he_bitmask);
-#endif
-#endif
-
-		break;
-	}
-	case WIFI_IF_AP: {
-		wifi_ap_config_t * p_a_ap = &(cfg.ap);
-		resp_payload->cfg->u_case = WIFI_CONFIG__U_AP;
-
-		RPC_ALLOC_ELEMENT(WifiApConfig, resp_payload->cfg->ap, wifi_ap_config__init);
-		WifiApConfig * p_c_ap = resp_payload->cfg->ap;
-		RPC_RESP_COPY_STR(p_c_ap->password, p_a_ap->password, PASSWORD_LENGTH);
-		p_c_ap->ssid_len = p_a_ap->ssid_len;
-		if (p_c_ap->ssid_len)
-			RPC_RESP_COPY_STR(p_c_ap->ssid, p_a_ap->ssid, SSID_LENGTH);
-		p_c_ap->channel = p_a_ap->channel;
-		p_c_ap->authmode = p_a_ap->authmode;
-		p_c_ap->ssid_hidden = p_a_ap->ssid_hidden;
-		p_c_ap->max_connection = p_a_ap->max_connection;
-		p_c_ap->beacon_interval = p_a_ap->beacon_interval;
-		p_c_ap->csa_count = p_a_ap->csa_count;
-		p_c_ap->dtim_period = p_a_ap->dtim_period;
-		p_c_ap->pairwise_cipher = p_a_ap->pairwise_cipher;
-		p_c_ap->ftm_responder = p_a_ap->ftm_responder;
-		RPC_ALLOC_ELEMENT(WifiPmfConfig, p_c_ap->pmf_cfg, wifi_pmf_config__init);
-		p_c_ap->pmf_cfg->capable = p_a_ap->pmf_cfg.capable;
-		p_c_ap->pmf_cfg->required = p_a_ap->pmf_cfg.required;
-		p_c_ap->sae_pwe_h2e = p_a_ap->sae_pwe_h2e;
-#if EH_CP_WIFI_GOT_AP_TRANSITION_DISABLE
-		p_c_ap->transition_disable = p_a_ap->transition_disable;
-#endif
-#if EH_CP_WIFI_GOT_AP_SAE_EXT
-		p_c_ap->sae_ext = p_a_ap->sae_ext;
-#if EH_CP_WIFI_GOT_AP_WPA3_COMPATIBLE_MODE
-		p_c_ap->wpa3_compatible_mode = p_a_ap->wpa3_compatible_mode;
-#endif
-		RPC_ALLOC_ELEMENT(WifiBssMaxIdleConfig, p_c_ap->bss_max_idle_cfg, wifi_bss_max_idle_config__init);
-		p_c_ap->bss_max_idle_cfg->period = p_a_ap->bss_max_idle_cfg.period;
-		p_c_ap->bss_max_idle_cfg->protected_keep_alive = p_a_ap->bss_max_idle_cfg.protected_keep_alive;
-		p_c_ap->gtk_rekey_interval = p_a_ap->gtk_rekey_interval;
-#endif
-		break;
-	}
-	default:
-		ESP_LOGE(TAG, "Unsupported WiFi interface[%u]\n", iface);
-	} //switch
-
-err:
-	return ESP_OK;
-}
-
-#endif
-esp_err_t req_wifi_get_config(Rpc *req, Rpc *resp, void *priv_data)
-{
-	wifi_interface_t iface;
-	wifi_config_t cfg = {0};
-
-	RPC_TEMPLATE(RpcRespWifiGetConfig, resp_wifi_get_config,
-			RpcReqWifiGetConfig, req_wifi_get_config,
-			rpc__resp__wifi_get_config__init);
+	RpcReqWifiGetConfig *req_payload = req->req_wifi_get_config;
+	RpcRespWifiGetConfig *resp_payload = resp->resp_wifi_get_config;
 
 	iface = req_payload->iface;
 	resp_payload->iface = iface;
@@ -469,9 +284,7 @@ err:
 
 esp_err_t req_wifi_ap_get_sta_list(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiApGetStaList, resp_wifi_ap_get_sta_list,
-			RpcReqWifiApGetStaList, req_wifi_ap_get_sta_list,
-			rpc__resp__wifi_ap_get_sta_list__init);
+	RpcRespWifiApGetStaList *resp_payload = resp->resp_wifi_ap_get_sta_list;
 
 	wifi_sta_list_t sta;
 	WifiStaList * p_c_sta_list;
@@ -522,9 +335,8 @@ esp_err_t req_wifi_scan_params(Rpc *req, Rpc *resp, void *priv_data)
 	wifi_scan_default_params_t config = {0};
 	const wifi_scan_default_params_t *p_config = NULL;
 
-	RPC_TEMPLATE(RpcRespWifiScanParams, resp_wifi_scan_params,
-			RpcReqWifiScanParams, req_wifi_scan_params,
-			rpc__resp__wifi_scan_params__init);
+	RpcReqWifiScanParams *req_payload = req->req_wifi_scan_params;
+	RpcRespWifiScanParams *resp_payload = resp->resp_wifi_scan_params;
 
 	if (req_payload->cmd == RPC_CMD__Set) {
 		if (!req_payload->is_config_null && req_payload->config) {

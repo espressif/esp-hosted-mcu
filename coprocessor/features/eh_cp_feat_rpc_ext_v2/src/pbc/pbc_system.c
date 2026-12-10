@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2021-2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2021-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -46,36 +46,29 @@ _Static_assert(EH_CP_FEATURE_BLUETOOTH == RPC_FEATURE__Feature_Bluetooth &&
 /* OTA state lives in the shared ops (eh_cp_feat_rpc_ext_v2_sys.h). */
 esp_err_t req_ota_begin(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespOTABegin, resp_ota_begin,
-			RpcReqOTABegin, req_ota_begin,
-			rpc__resp__otabegin__init);
+	RpcRespOTABegin *resp_payload = resp->resp_ota_begin;
 	resp_payload->resp = eh_cp_ota_begin();
 	return ESP_OK;
 }
 
 esp_err_t req_ota_write(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespOTAWrite, resp_ota_write,
-			RpcReqOTAWrite, req_ota_write,
-			rpc__resp__otawrite__init);
+	RpcReqOTAWrite *req_payload = req->req_ota_write;
+	RpcRespOTAWrite *resp_payload = resp->resp_ota_write;
 	resp_payload->resp = eh_cp_ota_write(req_payload->ota_data.data, req_payload->ota_data.len);
 	return ESP_OK;
 }
 
 esp_err_t req_ota_end(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespOTAEnd, resp_ota_end,
-			RpcReqOTAEnd, req_ota_end,
-			rpc__resp__otaend__init);
+	RpcRespOTAEnd *resp_payload = resp->resp_ota_end;
 	resp_payload->resp = eh_cp_ota_end();
 	return ESP_OK;
 }
 
 esp_err_t req_ota_activate(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespOTAActivate, resp_ota_activate,
-			RpcReqOTAActivate, req_ota_activate,
-			rpc__resp__otaactivate__init);
+	RpcRespOTAActivate *resp_payload = resp->resp_ota_activate;
 	resp_payload->resp = eh_cp_ota_activate();
 	return ESP_OK;
 }
@@ -84,11 +77,8 @@ esp_err_t req_ota_activate(Rpc *req, Rpc *resp, void *priv_data)
 esp_err_t req_config_heartbeat(Rpc *req,
 		Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespConfigHeartbeat,
-			resp_config_heartbeat,
-			RpcReqConfigHeartbeat,
-			req_config_heartbeat,
-			rpc__resp__config_heartbeat__init);
+	RpcReqConfigHeartbeat *req_payload = req->req_config_heartbeat;
+	RpcRespConfigHeartbeat *resp_payload = resp->resp_config_heartbeat;
 
 	RPC_RET_FAIL_IF(eh_cp_heartbeat_configure(req_payload->enable, req_payload->duration));
 
@@ -97,9 +87,7 @@ esp_err_t req_config_heartbeat(Rpc *req,
 
 esp_err_t req_get_coprocessor_fw_version(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespGetCoprocessorFwVersion, resp_get_coprocessor_fwversion,
-			RpcReqGetCoprocessorFwVersion, req_get_coprocessor_fwversion,
-			rpc__resp__get_coprocessor_fw_version__init);
+	RpcRespGetCoprocessorFwVersion *resp_payload = resp->resp_get_coprocessor_fwversion;
 
 	resp_payload->major1 = PROJECT_VERSION_MAJOR_1;
 	resp_payload->minor1 = PROJECT_VERSION_MINOR_1;
@@ -118,9 +106,8 @@ esp_err_t req_get_coprocessor_fw_version(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_iface_mac_addr_len_get(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespIfaceMacAddrLenGet, resp_iface_mac_addr_len_get,
-			RpcReqIfaceMacAddrLenGet, req_iface_mac_addr_len_get,
-			rpc__resp__iface_mac_addr_len_get__init);
+	RpcReqIfaceMacAddrLenGet *req_payload = req->req_iface_mac_addr_len_get;
+	RpcRespIfaceMacAddrLenGet *resp_payload = resp->resp_iface_mac_addr_len_get;
 
 	size_t len = esp_mac_addr_len_get(req_payload->type);
 
@@ -132,9 +119,8 @@ esp_err_t req_iface_mac_addr_len_get(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_iface_mac_addr_set_get(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespIfaceMacAddrSetGet, resp_iface_mac_addr_set_get,
-			RpcReqIfaceMacAddrSetGet, req_iface_mac_addr_set_get,
-			rpc__resp__iface_mac_addr_set_get__init);
+	RpcReqIfaceMacAddrSetGet *req_payload = req->req_iface_mac_addr_set_get;
+	RpcRespIfaceMacAddrSetGet *resp_payload = resp->resp_iface_mac_addr_set_get;
 
 	// copy the incoming request to the outgoing response
 	resp_payload->set = req_payload->set;
@@ -172,9 +158,8 @@ esp_err_t req_iface_mac_addr_set_get(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_feature_control(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE(RpcRespFeatureControl, resp_feature_control,
-			RpcReqFeatureControl, req_feature_control,
-			rpc__resp__feature_control__init);
+	RpcReqFeatureControl *req_payload = req->req_feature_control;
+	RpcRespFeatureControl *resp_payload = resp->resp_feature_control;
 
 	// copy the incoming request to the outgoing response
 	resp_payload->feature = req_payload->feature;
@@ -188,9 +173,7 @@ esp_err_t req_feature_control(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_app_get_desc(Rpc *req, Rpc *resp, void *priv_data)
 {
-	RPC_TEMPLATE_SIMPLE(RpcRespAppGetDesc, resp_app_get_desc,
-			RpcReqAppGetDesc, req_app_get_desc,
-			rpc__resp__app_get_desc__init);
+	RpcRespAppGetDesc *resp_payload = resp->resp_app_get_desc;
 
 	EspAppDesc *p_c;
 	const esp_app_desc_t *app_desc;

@@ -27,9 +27,8 @@ esp_err_t req_phy_ant_set_gpio(Rpc *req, Rpc *resp, void *priv_data)
     eh_cp_ant_gpio_req_t r = {0};
     const WifiAntGpioConfig *in;
 
-    RPC_TEMPLATE(RpcRespWifiSetAntGpio, resp_wifi_set_ant_gpio,
-            RpcReqWifiSetAntGpio, req_wifi_set_ant_gpio,
-            rpc__resp__wifi_set_ant_gpio__init);
+    RpcReqWifiSetAntGpio *req_payload = req->req_wifi_set_ant_gpio;
+    RpcRespWifiSetAntGpio *resp_payload = resp->resp_wifi_set_ant_gpio;
     in = req_payload->config;
     if (!in || in->n_gpio_cfgs > EH_CP_PHY_ANT_GPIO_SLOTS) {
         resp_payload->resp = ESP_ERR_INVALID_ARG;
@@ -48,9 +47,7 @@ esp_err_t req_phy_ant_set_gpio(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_phy_ant_get_gpio(Rpc *req, Rpc *resp, void *priv_data)
 {
-    RPC_TEMPLATE_SIMPLE(RpcRespWifiGetAntGpio, resp_wifi_get_ant_gpio,
-            RpcReqWifiGetAntGpio, req_wifi_get_ant_gpio,
-            rpc__resp__wifi_get_ant_gpio__init);
+    RpcRespWifiGetAntGpio *resp_payload = resp->resp_wifi_get_ant_gpio;
 
     esp_phy_ant_gpio_config_t cfg = {0};
     RPC_RET_FAIL_IF(esp_phy_get_ant_gpio(&cfg));
@@ -84,9 +81,8 @@ esp_err_t req_phy_ant_get_gpio(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_phy_ant_set(Rpc *req, Rpc *resp, void *priv_data)
 {
-    RPC_TEMPLATE(RpcRespWifiSetAnt, resp_wifi_set_ant,
-            RpcReqWifiSetAnt, req_wifi_set_ant,
-            rpc__resp__wifi_set_ant__init);
+    RpcReqWifiSetAnt *req_payload = req->req_wifi_set_ant;
+    RpcRespWifiSetAnt *resp_payload = resp->resp_wifi_set_ant;
 
     const WifiAntConfig *in = req_payload->config;
     /* The 4-bit fields would truncate silently. */
@@ -107,9 +103,7 @@ esp_err_t req_phy_ant_set(Rpc *req, Rpc *resp, void *priv_data)
 
 esp_err_t req_phy_ant_get(Rpc *req, Rpc *resp, void *priv_data)
 {
-    RPC_TEMPLATE_SIMPLE(RpcRespWifiGetAnt, resp_wifi_get_ant,
-            RpcReqWifiGetAnt, req_wifi_get_ant,
-            rpc__resp__wifi_get_ant__init);
+    RpcRespWifiGetAnt *resp_payload = resp->resp_wifi_get_ant;
 
     esp_phy_ant_config_t cfg = {0};
     RPC_RET_FAIL_IF(esp_phy_get_ant(&cfg));
