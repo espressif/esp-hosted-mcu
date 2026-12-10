@@ -23,6 +23,12 @@
 
 #define EH_CP_NPB_EVT_BUFS 1
 
+/* resp of a request the handler refuses: the value the protobuf-c handlers send
+ * through RPC_RET_FAIL_IF(cond). */
+#define RESP_FAIL 1
+/* FAILURE of the protobuf-c handlers and event builders. */
+#define RESP_FAILURE (-1)
+
 typedef struct {
 	const void *ptr;
 	size_t len;

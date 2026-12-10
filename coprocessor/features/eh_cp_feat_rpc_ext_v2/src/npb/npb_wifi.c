@@ -227,7 +227,7 @@ esp_err_t eh_cp_npb_req_wifi_set_country_code(npb_Rpc *req, npb_Rpc *resp)
 	char cc[3] = {0};
 
 	if (!in->country.size) {
-		resp->resp_wifi_set_country_code.resp = 1; /* same as the protobuf-c handler */
+		resp->resp_wifi_set_country_code.resp = RESP_FAIL;
 		return ESP_OK;
 	}
 	memcpy(cc, in->country.bytes, in->country.size < 2 ? in->country.size : 2);
@@ -257,7 +257,7 @@ esp_err_t eh_cp_npb_req_wifi_set_country(npb_Rpc *req, npb_Rpc *resp)
 	wifi_country_t country = {0};
 
 	if (!in->has_country) {
-		resp->resp_wifi_set_country.resp = 1; /* same as the protobuf-c handler */
+		resp->resp_wifi_set_country.resp = RESP_FAIL;
 		return ESP_OK;
 	}
 	memcpy(country.cc, in->country.cc.bytes, in->country.cc.size);
@@ -383,7 +383,7 @@ esp_err_t eh_cp_npb_req_wifi_set_protocols(npb_Rpc *req, npb_Rpc *resp)
 	wifi_protocols_t protocols = {0};
 
 	if (!in->has_protocols) {
-		out->resp = 1; /* same as the protobuf-c handler */
+		out->resp = RESP_FAIL;
 		return ESP_OK;
 	}
 	out->ifx = in->ifx;
@@ -417,7 +417,7 @@ esp_err_t eh_cp_npb_req_wifi_set_bandwidths(npb_Rpc *req, npb_Rpc *resp)
 	wifi_bandwidths_t bw = {0};
 
 	if (!in->has_bandwidths) {
-		out->resp = 1; /* same as the protobuf-c handler */
+		out->resp = RESP_FAIL;
 		return ESP_OK;
 	}
 	out->ifx = in->ifx;

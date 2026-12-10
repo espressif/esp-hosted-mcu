@@ -30,8 +30,6 @@
 #include "eh_cp_feat_nw_split_events.h"
 #endif
 
-#define RESP_FAIL       1   /* resp of the protobuf-c RPC_RET_FAIL_IF(cond) */
-
 static const char *TAG = "ehcp_npb_sys";
 
 #if EH_CP_FEAT_GPIO_EXP_READY

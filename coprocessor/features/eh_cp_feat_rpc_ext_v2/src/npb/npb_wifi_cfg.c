@@ -26,8 +26,6 @@
 #include "esp_dpp.h"
 #endif
 
-#define RESP_FAIL         1   /* resp of the protobuf-c RPC_RET_FAIL_IF(cond) */
-
 #define RESP_ERR_NO_MEM   -2  /* RPC_ERR_MEMORY_FAILURE on the protobuf-c path */
 
 static const char *TAG = "ehcp_npb_wifi_cfg";

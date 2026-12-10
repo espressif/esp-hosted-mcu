@@ -23,8 +23,6 @@
 #include "esp_dpp.h"
 #endif
 
-#define RESP_FAIL 1 /* resp of the protobuf-c RPC_RET_FAIL_IF(cond) */
-
 #if EH_CP_FEAT_WIFI_EXT_ITWT_READY
 #if EH_CP_WIFI_HE_GT_IDF_5_3
 esp_err_t eh_cp_npb_req_wifi_sta_twt_config(npb_Rpc *req, npb_Rpc *resp)

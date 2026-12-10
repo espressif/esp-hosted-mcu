@@ -23,8 +23,6 @@
 #include "esp_dpp.h"
 #endif
 
-#define RESP_FAIL 1 /* resp of the protobuf-c RPC_RET_FAIL_IF(cond) */
-
 #if EH_CP_FEAT_WIFI_EXT_ENT_READY
 /* NULL unless 0 < len <= decoded size: the host's len must not exceed the
  * bytes that arrived. */

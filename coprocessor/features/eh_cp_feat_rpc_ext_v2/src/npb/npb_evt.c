@@ -24,8 +24,6 @@
 #include <stdlib.h>
 #include "eh_cp_feat_rpc_ext_v2_wifi_scan.h"
 
-#define RESP_FAILURE      -1
-
 #define RESP_ERR_NO_MEM   -2
 
 static const char *TAG_EVT = "ehcp_npb_evt";

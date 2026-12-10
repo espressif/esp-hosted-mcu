@@ -29,10 +29,6 @@
 #if EH_CP_FEAT_RPC_EXT_V2_READY
 static const char* TAG = "ehcp_mcu_rpc_evt";
 
-#define SUCCESS 0
-
-#define FAILURE -1
-
 esp_err_t rpc_evt_ESPInit(Rpc *ntfy)
 {
     NTFY_TEMPLATE_SIMPLE(RPC_ID__Event_ESPInit,

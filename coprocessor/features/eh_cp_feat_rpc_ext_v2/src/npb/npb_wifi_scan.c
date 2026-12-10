@@ -75,7 +75,7 @@ esp_err_t eh_cp_npb_req_wifi_scan_start(npb_Rpc *req, npb_Rpc *resp)
 
 		if (!c->has_scan_time || !c->scan_time.has_active) {
 			ESP_LOGE(TAG, "scan start: scan_time.active missing");
-			out->resp = 1; /* same as the protobuf-c handler */
+			out->resp = RESP_FAIL;
 			return ESP_OK;
 		}
 		if (c->ssid.size) {

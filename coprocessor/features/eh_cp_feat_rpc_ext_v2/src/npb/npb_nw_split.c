@@ -30,8 +30,6 @@
 #include "eh_cp_feat_nw_split_events.h"
 #endif
 
-#define RESP_FAILURE    -1  /* FAILURE on the protobuf-c path */
-
 static const char *TAG = "ehcp_npb_sys";
 
 /* Same length rule as the protobuf-c path: NUL included when it fits. */
