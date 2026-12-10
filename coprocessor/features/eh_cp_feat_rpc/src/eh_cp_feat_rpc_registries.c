@@ -24,32 +24,31 @@
 
 static const char TAG[] = "ehcp_rpc_reg";
 
-/* Flat arrays grown via realloc — req is sorted ascending by id_min, evt is append-only. */
 #define EH_CP_RPC_TABLE_GROW_STEP  4u
 
+/* One registered id range. A request range uses .req, an event range .evt.
+ * prep: in-tree, the core encodes into its frame. buf: public API, returns its own buffer. */
 typedef struct {
-    uint16_t             id_min;
-    uint16_t             id_max;
-    eh_rpc_req_handler_t handler;   /* public API: returns its own buffer */
-    eh_cp_rpc_req_prep_t prep;      /* in-tree: the core encodes into its frame */
-    void                *ctx;
-} rpc_req_entry_t;
+    uint16_t id_min;
+    uint16_t id_max;
+    union {
+        struct { eh_cp_rpc_req_prep_t prep; eh_rpc_req_handler_t buf; } req;
+        struct { eh_cp_rpc_evt_prep_t prep; eh_rpc_evt_serialise_t buf; } evt;
+    };
+    void *ctx;
+} rpc_range_t;
 
+/* Sorted by id_min. Ranges never overlap, so a lookup is a binary search. */
 typedef struct {
-    uint16_t               id_min;
-    uint16_t               id_max;
-    eh_rpc_evt_serialise_t serialise;
-    eh_cp_rpc_evt_prep_t   prep;
-    void                  *ctx;
-} rpc_evt_entry_t;
+    rpc_range_t *v;
+    size_t       n;
+    size_t       cap;
+    const char  *kind;   /* "req" / "evt" */
+    const char  *name;   /* "Req" / "Evt" */
+} rpc_table_t;
 
-static rpc_req_entry_t *s_req_table = NULL;
-static size_t           s_req_count = 0;
-static size_t           s_req_cap   = 0;
-
-static rpc_evt_entry_t *s_evt_table = NULL;
-static size_t           s_evt_count = 0;
-static size_t           s_evt_cap   = 0;
+static rpc_table_t s_req = { .kind = "req", .name = "Req" };
+static rpc_table_t s_evt = { .kind = "evt", .name = "Evt" };
 
 static SemaphoreHandle_t g_rpc_registry_mutex = NULL;
 
@@ -110,172 +109,139 @@ void eh_cp_rpc_registry_unlock(void)
     }
 }
 
-static bool ranges_overlap(uint16_t a_min, uint16_t a_max,
-                            uint16_t b_min, uint16_t b_max)
+/* fn and framed are for the log line only. */
+static esp_err_t table_add(rpc_table_t *t, rpc_range_t e, const void *fn, bool framed)
 {
-    return (a_min <= b_max) && (b_min <= a_max);
-}
-
-static esp_err_t table_grow(void **table_ptr, size_t *cap,
-                             size_t count, size_t element_size)
-{
-    if (count < *cap) return ESP_OK;
-
-    size_t new_cap = *cap + EH_CP_RPC_TABLE_GROW_STEP;
-    void *p = realloc(*table_ptr, new_cap * element_size);
-    if (!p) {
-        ESP_LOGE(TAG, "table_grow: realloc(%u slots × %u B) failed",
-                 (unsigned int)new_cap, (unsigned int)element_size);
-        return ESP_ERR_NO_MEM;
-    }
-    *table_ptr = p;
-    *cap       = new_cap;
-    return ESP_OK;
-}
-
-static esp_err_t req_register(uint16_t id_min, uint16_t id_max,
-        eh_rpc_req_handler_t handler, eh_cp_rpc_req_prep_t prep, void *ctx)
-{
-    if (!handler && !prep) {
-        ESP_LOGE(TAG, "rpc_req_register: NULL handler");
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (id_min > id_max) {
-        ESP_LOGE(TAG, "rpc_req_register: id_min 0x%04x > id_max 0x%04x", id_min, id_max);
+    if (e.id_min > e.id_max) {
+        ESP_LOGE(TAG, "rpc_%s_register: id_min 0x%04x > id_max 0x%04x", t->kind, e.id_min, e.id_max);
         return ESP_ERR_INVALID_ARG;
     }
 
     eh_cp_rpc_registry_lock();
 
-    for (size_t i = 0; i < s_req_count; i++) {
-        if (ranges_overlap(id_min, id_max, s_req_table[i].id_min, s_req_table[i].id_max)) {
-            ESP_LOGE(TAG, "rpc_req_register: [0x%04x,0x%04x] overlaps [0x%04x,0x%04x]",
-                     id_min, id_max, s_req_table[i].id_min, s_req_table[i].id_max);
+    for (size_t i = 0; i < t->n; i++) {
+        if (e.id_min <= t->v[i].id_max && t->v[i].id_min <= e.id_max) {
+            ESP_LOGE(TAG, "rpc_%s_register: [0x%04x,0x%04x] overlaps [0x%04x,0x%04x]",
+                     t->kind, e.id_min, e.id_max, t->v[i].id_min, t->v[i].id_max);
             eh_cp_rpc_registry_unlock();
             return ESP_ERR_INVALID_STATE;
         }
     }
 
-    esp_err_t gr = table_grow((void **)&s_req_table, &s_req_cap,
-                               s_req_count, sizeof(rpc_req_entry_t));
-    if (gr != ESP_OK) { eh_cp_rpc_registry_unlock(); return gr; }
+    if (t->n == t->cap) {
+        size_t new_cap = t->cap + EH_CP_RPC_TABLE_GROW_STEP;
+        rpc_range_t *p = realloc(t->v, new_cap * sizeof(*p));
 
-    size_t ins = s_req_count;
-    while (ins > 0 && s_req_table[ins - 1].id_min > id_min) {
-        s_req_table[ins] = s_req_table[ins - 1];
+        if (!p) {
+            ESP_LOGE(TAG, "table_grow: realloc(%u slots × %u B) failed",
+                     (unsigned int)new_cap, (unsigned int)sizeof(*p));
+            eh_cp_rpc_registry_unlock();
+            return ESP_ERR_NO_MEM;
+        }
+        t->v = p;
+        t->cap = new_cap;
+    }
+
+    size_t ins = t->n;
+    while (ins > 0 && t->v[ins - 1].id_min > e.id_min) {
+        t->v[ins] = t->v[ins - 1];
         ins--;
     }
-    s_req_table[ins] = (rpc_req_entry_t){ id_min, id_max, handler, prep, ctx };
-    s_req_count++;
+    t->v[ins] = e;
+    t->n++;
 
-    ESP_LOGI(TAG, "++ RPC Req [%u]: [0x%04x->0x%04x] => %p%s (Total %u)",
-             (unsigned int)ins, id_min, id_max, handler ? (void *)handler : (void *)prep,
-             prep ? " framed" : "", (unsigned int)s_req_count);
+    ESP_LOGI(TAG, "++ RPC %s [%u]: [0x%04x->0x%04x] => %p%s (Total %u)",
+             t->name, (unsigned int)ins, e.id_min, e.id_max, fn,
+             framed ? " framed" : "", (unsigned int)t->n);
 
     eh_cp_rpc_registry_unlock();
     return ESP_OK;
+}
+
+static esp_err_t table_del(rpc_table_t *t, uint16_t id_min, uint16_t id_max)
+{
+    eh_cp_rpc_registry_lock();
+
+    for (size_t i = 0; i < t->n; i++) {
+        if (t->v[i].id_min == id_min && t->v[i].id_max == id_max) {
+            memmove(&t->v[i], &t->v[i + 1], (t->n - i - 1) * sizeof(t->v[0]));
+            t->n--;
+            eh_cp_rpc_registry_unlock();
+            ESP_LOGD(TAG, "-- RPC %s [%u]: [0x%04x,0x%04x]", t->name, (unsigned int)i, id_min, id_max);
+            return ESP_OK;
+        }
+    }
+
+    eh_cp_rpc_registry_unlock();
+    ESP_LOGW(TAG, "rpc_%s_unregister: [0x%04x,0x%04x] not found", t->kind, id_min, id_max);
+    return ESP_ERR_NOT_FOUND;
+}
+
+/* Copies the range of id into *e. Takes the registry lock. */
+static bool table_find(rpc_table_t *t, uint32_t id, rpc_range_t *e)
+{
+    bool found = false;
+    size_t lo = 0, hi;
+
+    eh_cp_rpc_registry_lock();
+    hi = t->n;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+
+        if ((uint32_t)t->v[mid].id_max < id) {
+            lo = mid + 1;
+        } else if ((uint32_t)t->v[mid].id_min > id) {
+            hi = mid;
+        } else {
+            *e = t->v[mid];
+            found = true;
+            break;
+        }
+    }
+    eh_cp_rpc_registry_unlock();
+    return found;
 }
 
 esp_err_t eh_cp_rpc_req_register(uint16_t id_min, uint16_t id_max,
                                           eh_rpc_req_handler_t handler, void *ctx)
 {
-    return handler ? req_register(id_min, id_max, handler, NULL, ctx) : ESP_ERR_INVALID_ARG;
+    rpc_range_t e = { .id_min = id_min, .id_max = id_max, .req.buf = handler, .ctx = ctx };
+
+    return handler ? table_add(&s_req, e, (const void *)handler, false) : ESP_ERR_INVALID_ARG;
 }
 
 esp_err_t eh_cp_rpc_req_register_out(uint16_t id_min, uint16_t id_max,
         eh_cp_rpc_req_prep_t prep, void *ctx)
 {
-    return prep ? req_register(id_min, id_max, NULL, prep, ctx) : ESP_ERR_INVALID_ARG;
+    rpc_range_t e = { .id_min = id_min, .id_max = id_max, .req.prep = prep, .ctx = ctx };
+
+    return prep ? table_add(&s_req, e, (const void *)prep, true) : ESP_ERR_INVALID_ARG;
 }
 
 esp_err_t eh_cp_rpc_req_unregister(uint16_t id_min, uint16_t id_max)
 {
-    eh_cp_rpc_registry_lock();
-
-    for (size_t i = 0; i < s_req_count; i++) {
-        if (s_req_table[i].id_min == id_min && s_req_table[i].id_max == id_max) {
-            memmove(&s_req_table[i], &s_req_table[i + 1],
-                    (s_req_count - i - 1) * sizeof(rpc_req_entry_t));
-            s_req_count--;
-            eh_cp_rpc_registry_unlock();
-            ESP_LOGD(TAG, "-- RPC Req [%u]: [0x%04x,0x%04x]", (unsigned int)i, id_min, id_max);
-            return ESP_OK;
-        }
-    }
-
-    eh_cp_rpc_registry_unlock();
-    ESP_LOGW(TAG, "rpc_req_unregister: [0x%04x,0x%04x] not found", id_min, id_max);
-    return ESP_ERR_NOT_FOUND;
-}
-
-static esp_err_t evt_register(uint16_t id_min, uint16_t id_max,
-        eh_rpc_evt_serialise_t serialise, eh_cp_rpc_evt_prep_t prep, void *ctx)
-{
-    if (!serialise && !prep) {
-        ESP_LOGE(TAG, "rpc_evt_register: NULL serialise");
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (id_min > id_max) {
-        ESP_LOGE(TAG, "rpc_evt_register: id_min 0x%04x > id_max 0x%04x", id_min, id_max);
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    eh_cp_rpc_registry_lock();
-
-    for (size_t i = 0; i < s_evt_count; i++) {
-        if (ranges_overlap(id_min, id_max, s_evt_table[i].id_min, s_evt_table[i].id_max)) {
-            ESP_LOGE(TAG, "rpc_evt_register: [0x%04x,0x%04x] overlaps existing",
-                     id_min, id_max);
-            eh_cp_rpc_registry_unlock();
-            return ESP_ERR_INVALID_STATE;
-        }
-    }
-
-    esp_err_t gr = table_grow((void **)&s_evt_table, &s_evt_cap,
-                               s_evt_count, sizeof(rpc_evt_entry_t));
-    if (gr != ESP_OK) { eh_cp_rpc_registry_unlock(); return gr; }
-
-    s_evt_table[s_evt_count++] = (rpc_evt_entry_t){ id_min, id_max, serialise, prep, ctx };
-
-    ESP_LOGI(TAG, "++ RPC Evt [%u]: [0x%04x->0x%04x] => %p%s (Total %u)",
-             (unsigned int)(s_evt_count - 1), id_min, id_max,
-             serialise ? (void *)serialise : (void *)prep, prep ? " framed" : "",
-             (unsigned int)s_evt_count);
-
-    eh_cp_rpc_registry_unlock();
-    return ESP_OK;
+    return table_del(&s_req, id_min, id_max);
 }
 
 esp_err_t eh_cp_rpc_evt_register(uint16_t id_min, uint16_t id_max,
                                           eh_rpc_evt_serialise_t serialise, void *ctx)
 {
-    return serialise ? evt_register(id_min, id_max, serialise, NULL, ctx) : ESP_ERR_INVALID_ARG;
+    rpc_range_t e = { .id_min = id_min, .id_max = id_max, .evt.buf = serialise, .ctx = ctx };
+
+    return serialise ? table_add(&s_evt, e, (const void *)serialise, false) : ESP_ERR_INVALID_ARG;
 }
 
 esp_err_t eh_cp_rpc_evt_register_out(uint16_t id_min, uint16_t id_max,
         eh_cp_rpc_evt_prep_t prep, void *ctx)
 {
-    return prep ? evt_register(id_min, id_max, NULL, prep, ctx) : ESP_ERR_INVALID_ARG;
+    rpc_range_t e = { .id_min = id_min, .id_max = id_max, .evt.prep = prep, .ctx = ctx };
+
+    return prep ? table_add(&s_evt, e, (const void *)prep, true) : ESP_ERR_INVALID_ARG;
 }
 
 esp_err_t eh_cp_rpc_evt_unregister(uint16_t id_min, uint16_t id_max)
 {
-    eh_cp_rpc_registry_lock();
-
-    for (size_t i = 0; i < s_evt_count; i++) {
-        if (s_evt_table[i].id_min == id_min && s_evt_table[i].id_max == id_max) {
-            memmove(&s_evt_table[i], &s_evt_table[i + 1],
-                    (s_evt_count - i - 1) * sizeof(rpc_evt_entry_t));
-            s_evt_count--;
-            eh_cp_rpc_registry_unlock();
-            ESP_LOGD(TAG, "-- RPC Evt [%u]: [0x%04x,0x%04x]", (unsigned int)i, id_min, id_max);
-            return ESP_OK;
-        }
-    }
-
-    eh_cp_rpc_registry_unlock();
-    ESP_LOGW(TAG, "rpc_evt_unregister: [0x%04x,0x%04x] not found", id_min, id_max);
-    return ESP_ERR_NOT_FOUND;
+    return table_del(&s_evt, id_min, id_max);
 }
 
 esp_err_t eh_cp_rpc_out_alloc_write(eh_cp_rpc_out_t *out, size_t head, size_t max,
@@ -325,46 +291,33 @@ esp_err_t eh_cp_rpc_dispatch_req_out(uint32_t msg_id, const void *req_buf, uint1
 {
     ESP_LOGD(TAG, "dispatch_req: enter msg_id=0x%04"PRIx32""
              " req_len=%u req_table_count=%u",
-             msg_id, req_len, (unsigned int)s_req_count);
+             msg_id, req_len, (unsigned int)s_req.n);
 
-    eh_cp_rpc_registry_lock();
+    rpc_range_t e;
 
-    size_t lo = 0, hi = s_req_count;
-    while (lo < hi) {
-        size_t mid = lo + (hi - lo) / 2;
-        if ((uint32_t)s_req_table[mid].id_max < msg_id) {
-            lo = mid + 1;
-        } else if ((uint32_t)s_req_table[mid].id_min > msg_id) {
-            hi = mid;
-        } else {
-            eh_rpc_req_handler_t handler = s_req_table[mid].handler;
-            eh_cp_rpc_req_prep_t prep = s_req_table[mid].prep;
-            void *ctx = s_req_table[mid].ctx;
-            eh_cp_rpc_registry_unlock();
-            if (prep) {
-                return prep(ctx, msg_id, req_buf, req_len, out);
-            }
-            const eh_rpc_req_params_t params = {
-                .msg_id  = msg_id,
-                .req_buf = (const uint8_t *)req_buf,
-                .req_len = req_len,
-                .out_buf = out_buf,
-                .out_len = out_len,
-            };
-            return handler(ctx, &params);
+    if (table_find(&s_req, msg_id, &e)) {
+        if (e.req.prep) {
+            return e.req.prep(e.ctx, msg_id, req_buf, req_len, out);
         }
+        const eh_rpc_req_params_t params = {
+            .msg_id  = msg_id,
+            .req_buf = (const uint8_t *)req_buf,
+            .req_len = req_len,
+            .out_buf = out_buf,
+            .out_len = out_len,
+        };
+        return e.req.buf(e.ctx, &params);
     }
 
-    eh_cp_rpc_registry_unlock();
     ESP_LOGW(TAG, "dispatch_req: no handler for msg_id 0x%04"PRIx32, msg_id);
 
     /* Dump table on miss for diagnostics. */
     eh_cp_rpc_registry_lock();
-    ESP_LOGW(TAG, "dispatch_req: registered req ranges (count=%u):", (unsigned int)s_req_count);
-    for (size_t i = 0; i < s_req_count; i++) {
+    ESP_LOGW(TAG, "dispatch_req: registered req ranges (count=%u):", (unsigned int)s_req.n);
+    for (size_t i = 0; i < s_req.n; i++) {
         ESP_LOGW(TAG, "  [%u] [0x%04x .. 0x%04x] handler=%p",
-                 (unsigned int)i, s_req_table[i].id_min, s_req_table[i].id_max,
-                 (void *)(uintptr_t)s_req_table[i].handler);
+                 (unsigned int)i, s_req.v[i].id_min, s_req.v[i].id_max,
+                 (void *)(uintptr_t)s_req.v[i].req.buf);
     }
     eh_cp_rpc_registry_unlock();
     return ESP_ERR_NOT_FOUND;
@@ -375,18 +328,14 @@ esp_err_t eh_cp_rpc_send_event(uint32_t event_id,
 {
     ESP_LOGD(TAG, "send_event: enter event_id=0x%04"PRIx32""
              " data=%p len=%u evt_table_count=%u",
-             event_id, data, len, (unsigned int)s_evt_count);
+             event_id, data, len, (unsigned int)s_evt.n);
 
-    eh_cp_rpc_registry_lock();
+    rpc_range_t e;
 
-    for (size_t i = 0; i < s_evt_count; i++) {
-        if (event_id < (uint32_t)s_evt_table[i].id_min) continue;
-        if (event_id > (uint32_t)s_evt_table[i].id_max) continue;
-
-        eh_rpc_evt_serialise_t serialise = s_evt_table[i].serialise;
-        eh_cp_rpc_evt_prep_t prep = s_evt_table[i].prep;
-        void *ctx = s_evt_table[i].ctx;
-        eh_cp_rpc_registry_unlock();
+    if (table_find(&s_evt, event_id, &e)) {
+        eh_rpc_evt_serialise_t serialise = e.evt.buf;
+        eh_cp_rpc_evt_prep_t prep = e.evt.prep;
+        void *ctx = e.ctx;
 
         if (prep) {
             eh_cp_rpc_out_t o = {0};
@@ -436,7 +385,6 @@ esp_err_t eh_cp_rpc_send_event(uint32_t event_id,
         return r;
     }
 
-    eh_cp_rpc_registry_unlock();
     ESP_LOGW(TAG, "send_event: no serialiser for event_id 0x%04"PRIx32, event_id);
     return ESP_ERR_NOT_FOUND;
 }
