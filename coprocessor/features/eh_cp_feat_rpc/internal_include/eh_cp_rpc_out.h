@@ -21,6 +21,12 @@
 extern "C" {
 #endif
 
+/* A message that is already a buffer: a public-API handler's output, or a borrowed one. */
+typedef struct {
+	uint8_t  *buf;
+	uint16_t  len;
+} eh_cp_rpc_buf_t;
+
 typedef struct {
 	size_t (*size)(void *msg);
 	/* Encodes into buf (cap bytes); returns the length written, 0 on failure. */
@@ -28,6 +34,9 @@ typedef struct {
 	/* Frees msg. The core calls it once after every successful prepare. */
 	void   (*done)(void *msg);
 	void    *msg;
+	/* Set by eh_cp_rpc_out_set_buf(); msg then points here, so such an out is
+	 * never copied. */
+	eh_cp_rpc_buf_t own;
 } eh_cp_rpc_out_t;
 
 /* Fills out with the prepared response. On error, nothing is left to free. */

@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2024-2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -270,24 +270,70 @@ esp_err_t eh_cp_rpc_out_alloc_write(eh_cp_rpc_out_t *out, size_t head, size_t ma
     return r;
 }
 
+static size_t buf_size(void *m)
+{
+    return ((eh_cp_rpc_buf_t *)m)->len;
+}
+
+static size_t buf_write(void *m, uint8_t *dst, size_t cap)
+{
+    const eh_cp_rpc_buf_t *b = m;
+
+    if (b->len > cap) {
+        return 0;
+    }
+    memcpy(dst, b->buf, b->len);
+    return b->len;
+}
+
+static void buf_free(void *m)
+{
+    free(((eh_cp_rpc_buf_t *)m)->buf);
+}
+
+static void buf_keep(void *m)
+{
+    (void)m;
+}
+
+void eh_cp_rpc_out_set_buf(eh_cp_rpc_out_t *out, uint8_t *buf, uint16_t len, bool owned)
+{
+    out->own.buf = buf;
+    out->own.len = len;
+    out->size = buf_size;
+    out->write = buf_write;
+    out->done = owned ? buf_free : buf_keep;
+    out->msg = &out->own;
+}
+
+bool eh_cp_rpc_out_take_buf(eh_cp_rpc_out_t *out, uint8_t **buf, uint16_t *len)
+{
+    if (out->done != buf_free) {
+        return false;
+    }
+    *buf = out->own.buf;
+    *len = out->own.len;
+    return true;
+}
+
 esp_err_t eh_cp_rpc_dispatch_req(uint32_t msg_id,
                                          const void *req_buf, uint16_t req_len,
                                          uint8_t **out_buf, uint16_t *out_len)
 {
     eh_cp_rpc_out_t out = {0};
-    esp_err_t r = eh_cp_rpc_dispatch_req_out(msg_id, req_buf, req_len, &out, out_buf, out_len);
+    esp_err_t r = eh_cp_rpc_dispatch_req_out(msg_id, req_buf, req_len, &out);
+    size_t n = 0;
 
-    if (r == ESP_OK && out.write) {
-        size_t n = 0;
-
-        r = eh_cp_rpc_out_alloc_write(&out, 0, UINT16_MAX, out_buf, &n);
-        *out_len = (uint16_t)n;
+    if (r != ESP_OK || !out.write || eh_cp_rpc_out_take_buf(&out, out_buf, out_len)) {
+        return r;
     }
+    r = eh_cp_rpc_out_alloc_write(&out, 0, UINT16_MAX, out_buf, &n);
+    *out_len = (uint16_t)n;
     return r;
 }
 
 esp_err_t eh_cp_rpc_dispatch_req_out(uint32_t msg_id, const void *req_buf, uint16_t req_len,
-        eh_cp_rpc_out_t *out, uint8_t **out_buf, uint16_t *out_len)
+        eh_cp_rpc_out_t *out)
 {
     ESP_LOGD(TAG, "dispatch_req: enter msg_id=0x%04"PRIx32""
              " req_len=%u req_table_count=%u",
@@ -299,14 +345,23 @@ esp_err_t eh_cp_rpc_dispatch_req_out(uint32_t msg_id, const void *req_buf, uint1
         if (e.req.prep) {
             return e.req.prep(e.ctx, msg_id, req_buf, req_len, out);
         }
+        uint8_t *buf = NULL;
+        uint16_t len = 0;
         const eh_rpc_req_params_t params = {
             .msg_id  = msg_id,
             .req_buf = (const uint8_t *)req_buf,
             .req_len = req_len,
-            .out_buf = out_buf,
-            .out_len = out_len,
+            .out_buf = &buf,
+            .out_len = &len,
         };
-        return e.req.buf(e.ctx, &params);
+        esp_err_t r = e.req.buf(e.ctx, &params);
+
+        if (r != ESP_OK || !buf || !len) {
+            free(buf);
+            return r != ESP_OK ? r : ESP_ERR_INVALID_SIZE;
+        }
+        eh_cp_rpc_out_set_buf(out, buf, len, true);
+        return ESP_OK;
     }
 
     ESP_LOGW(TAG, "dispatch_req: no handler for msg_id 0x%04"PRIx32, msg_id);
@@ -337,8 +392,9 @@ esp_err_t eh_cp_rpc_send_event(uint32_t event_id,
         eh_cp_rpc_evt_prep_t prep = e.evt.prep;
         void *ctx = e.ctx;
 
+        eh_cp_rpc_out_t o = {0};
+
         if (prep) {
-            eh_cp_rpc_out_t o = {0};
             esp_err_t r = prep(ctx, event_id, data, len, &o);
 
             if (r != ESP_OK) {
@@ -371,8 +427,9 @@ esp_err_t eh_cp_rpc_send_event(uint32_t event_id,
             ESP_LOGD(TAG, "send_event: forwarding %u bytes to protocomm ep=%s"
                      " event_id=0x%04"PRIx32,
                      out_len, eh_cp_feat_rpc_get_evt_ep(), event_id);
-            r = eh_cp_rpc_ll_send_evt_owned(out, (int)out_len);
+            eh_cp_rpc_out_set_buf(&o, out, out_len, true);
             out = NULL;
+            r = eh_cp_rpc_ll_send_evt_out(&o);
             ESP_LOGD(TAG, "send_event: protocomm returned r=%d for 0x%04"PRIx32,
                      r, event_id);
         } else {

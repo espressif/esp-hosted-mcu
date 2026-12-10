@@ -50,11 +50,11 @@ static const char TAG[] = "ehcp_rpc_core";
 #define RPC_V3_ID_MIN         0x400u
 #define RPC_V3_ID_MAX         0x9FFu
 
-typedef enum { ITEM_EXIT, ITEM_REQ, ITEM_EVT, ITEM_FRAME } item_kind_t;
+typedef enum { ITEM_EXIT, ITEM_REQ, ITEM_FRAME } item_kind_t;
 
 typedef struct {
 	item_kind_t kind;
-	uint8_t    *buf;    /* REQ: raw TLV request; EVT: encoded event; FRAME: framed event */
+	uint8_t    *buf;    /* REQ: raw TLV request; FRAME: framed event */
 	uint16_t    len;
 } rpc_item_t;
 
@@ -78,29 +78,6 @@ static void put_tlv_hdr(uint8_t *p, uint8_t type, uint16_t len)
 	p[2] = len >> 8;
 }
 
-/* Returns a new frame [EPNAME ep][DATA data]; caller still owns data. */
-static uint8_t *tlv_frame(const char *ep, const uint8_t *data, size_t len, size_t *out_len)
-{
-	size_t ep_len = strlen(ep);
-	size_t total = TLV_HDR_LEN + ep_len + TLV_HDR_LEN + len;
-
-	if (total > TLV_FRAME_MAX) {
-		ESP_LOGE(TAG, "TLV frame too large: %u", (unsigned)total);
-		return NULL;
-	}
-	uint8_t *f = malloc(total);
-	if (!f) {
-		ESP_LOGE(TAG, "TLV frame alloc failed: %u", (unsigned)total);
-		return NULL;
-	}
-	put_tlv_hdr(f, TLV_T_EPNAME, ep_len);
-	memcpy(f + TLV_HDR_LEN, ep, ep_len);
-	put_tlv_hdr(f + TLV_HDR_LEN + ep_len, TLV_T_DATA, len);
-	memcpy(f + 2 * TLV_HDR_LEN + ep_len, data, len);
-	*out_len = total;
-	return f;
-}
-
 /* Encodes a prepared message into a new frame on ep; done runs on every path. */
 static esp_err_t frame_out(const char *ep, eh_cp_rpc_out_t *out, uint8_t **frame, size_t *flen)
 {
@@ -115,19 +92,6 @@ static esp_err_t frame_out(const char *ep, eh_cp_rpc_out_t *out, uint8_t **frame
 	memcpy(*frame + TLV_HDR_LEN, ep, ep_len);
 	put_tlv_hdr(*frame + TLV_HDR_LEN + ep_len, TLV_T_DATA, *flen - head);
 	return ESP_OK;
-}
-
-/* Frames data on ep and transmits. Caller still owns data. */
-static esp_err_t send_framed(const char *ep, const uint8_t *data, size_t len)
-{
-	size_t flen = 0;
-	uint8_t *f = tlv_frame(ep, data, len, &flen);
-
-	if (!f) {
-		return ESP_FAIL;
-	}
-	ESP_HEXLOGV("serial_tx", f, flen, 32);
-	return s_write(f, (ssize_t)flen);   /* frees f on every path */
 }
 
 /* Finds EPNAME and DATA in a request; data points into buf. */
@@ -217,12 +181,12 @@ static bool handle_req(uint8_t *buf, uint16_t len, bool may_offload)
 	}
 
 	eh_cp_rpc_out_t out = {0};
-	uint8_t *resp = NULL;
-	uint16_t resp_len = 0;
-	esp_err_t r = eh_cp_rpc_dispatch_req_out(msg_id, data, (uint16_t)data_len,
-	                                         &out, &resp, &resp_len);
+	esp_err_t r = eh_cp_rpc_dispatch_req_out(msg_id, data, (uint16_t)data_len, &out);
 
-	if (r == ESP_OK && out.write) {
+	if (r == ESP_OK && !out.write) {
+		r = ESP_ERR_INVALID_SIZE;
+	}
+	if (r == ESP_OK) {
 		uint8_t *f = NULL;
 		size_t flen = 0;
 
@@ -230,15 +194,10 @@ static bool handle_req(uint8_t *buf, uint16_t len, bool may_offload)
 		if (r == ESP_OK) {
 			r = s_write(f, (ssize_t)flen);   /* frees f on every path */
 		}
-	} else if (r == ESP_OK && resp && resp_len) {
-		r = send_framed(ep, resp, resp_len);
-	} else if (r == ESP_OK) {
-		r = ESP_ERR_INVALID_SIZE;
 	}
 	if (r != ESP_OK) {
 		ESP_LOGW(TAG, "dispatch failed for 0x%04"PRIx32": %s", msg_id, esp_err_to_name(r));
 	}
-	free(resp);
 	return false;
 }
 
@@ -308,12 +267,7 @@ static void rpc_task(void *arg)
 			}
 			continue;
 		}
-		if (it.kind == ITEM_EVT) {
-			ESP_HEXLOGV("pserial_evt_rx", it.buf, it.len, 32);
-			if (send_framed(s_evt_ep, it.buf, it.len) != ESP_OK) {
-				ESP_LOGW(TAG, "event send failed");
-			}
-		} else if (handle_req(it.buf, it.len, true)) {
+		if (handle_req(it.buf, it.len, true)) {
 			continue;   /* worker owns it.buf */
 		}
 		free(it.buf);
@@ -456,18 +410,6 @@ esp_err_t eh_cp_protocomm_process_rpc_req(uint8_t *data, int len)
 	return eh_cp_rpc_ll_rx(data, (uint16_t)len, NULL);
 }
 
-esp_err_t eh_cp_rpc_ll_send_evt_owned(uint8_t *buf, int len)
-{
-	if (!s_ready || !buf || len <= 0 || len > MAX_SERIAL_DATA_SIZE) {
-		ESP_LOGE(TAG, "Invalid event: ready=%d buf=%p len=%d", s_ready, buf, len);
-		free(buf);
-		return s_ready ? ESP_ERR_INVALID_ARG : ESP_ERR_INVALID_STATE;
-	}
-	rpc_item_t it = { .kind = ITEM_EVT, .buf = buf, .len = (uint16_t)len };
-
-	return enqueue(&it, pdMS_TO_TICKS(EVT_Q_WAIT_MS));
-}
-
 esp_err_t eh_cp_rpc_ll_send_evt_out(eh_cp_rpc_out_t *out)
 {
 	rpc_item_t it = { .kind = ITEM_FRAME };
@@ -486,7 +428,7 @@ esp_err_t eh_cp_rpc_ll_send_evt_out(eh_cp_rpc_out_t *out)
 	return enqueue(&it, pdMS_TO_TICKS(EVT_Q_WAIT_MS));
 }
 
-/* Borrowed buffer: copied before return. */
+/* Borrowed buffer: framed before return. */
 esp_err_t eh_cp_protocomm_process_rpc_evt(const char *epname, int event_id, void *data, int size)
 {
 	(void)event_id;
@@ -501,13 +443,10 @@ esp_err_t eh_cp_protocomm_process_rpc_evt(const char *epname, int event_id, void
 	if (size <= 0 || !data || size > MAX_SERIAL_DATA_SIZE) {
 		return ESP_ERR_INVALID_ARG;
 	}
-	uint8_t *copy = malloc(size);
+	eh_cp_rpc_out_t out = {0};
 
-	if (!copy) {
-		return ESP_ERR_NO_MEM;
-	}
-	memcpy(copy, data, size);
-	return eh_cp_rpc_ll_send_evt_owned(copy, size);
+	eh_cp_rpc_out_set_buf(&out, data, (uint16_t)size, false);
+	return eh_cp_rpc_ll_send_evt_out(&out);
 }
 
 #endif /* EH_CP_FEAT_RPC_READY */

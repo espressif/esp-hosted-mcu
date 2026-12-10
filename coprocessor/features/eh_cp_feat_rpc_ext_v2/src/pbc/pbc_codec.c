@@ -47,7 +47,8 @@ static void rpc_out_done(void *msg)
 
 static void rpc_out_set(Rpc *msg, eh_cp_rpc_out_t *out)
 {
-    *out = (eh_cp_rpc_out_t){ rpc_out_size, rpc_out_write, rpc_out_done, msg };
+    *out = (eh_cp_rpc_out_t){ .size = rpc_out_size, .write = rpc_out_write,
+                              .done = rpc_out_done, .msg = msg };
 }
 
 /* A list row names the payload member of its id. */

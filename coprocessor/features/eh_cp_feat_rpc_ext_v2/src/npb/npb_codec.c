@@ -154,7 +154,7 @@ esp_err_t eh_cp_rpc_v2_req_prep(void *ctx, uint32_t msg_id, const uint8_t *in,
 			goto fail;
 		}
 	}
-	*out = (eh_cp_rpc_out_t){ pair_size, pair_write, pair_done, p };
+	*out = (eh_cp_rpc_out_t){ .size = pair_size, .write = pair_write, .done = pair_done, .msg = p };
 	return ESP_OK;
 fail:
 	pair_done(p);
@@ -184,6 +184,6 @@ esp_err_t eh_cp_rpc_v2_evt_prep(void *ctx, uint32_t event_id, const void *data,
 		evt_done(m);
 		return ESP_FAIL;
 	}
-	*out = (eh_cp_rpc_out_t){ evt_size, evt_write, evt_done, m };
+	*out = (eh_cp_rpc_out_t){ .size = evt_size, .write = evt_write, .done = evt_done, .msg = m };
 	return ESP_OK;
 }

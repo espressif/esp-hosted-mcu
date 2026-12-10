@@ -34,21 +34,23 @@ bool eh_cp_rpc_ll_is_ready(void)
 	return eh_cp_protocomm_get_instance() != NULL;
 }
 
-esp_err_t eh_cp_rpc_ll_send_evt_owned(uint8_t *buf, int len)
-{
-	esp_err_t r = eh_cp_protocomm_process_rpc_evt(eh_cp_rpc_get_evt_ep(),
-	                                              0, buf, len);
-	free(buf);
-	return r;
-}
-
 esp_err_t eh_cp_rpc_ll_send_evt_out(eh_cp_rpc_out_t *out)
 {
 	uint8_t *buf = NULL;
+	uint16_t n = 0;
 	size_t len = 0;
-	esp_err_t r = eh_cp_rpc_out_alloc_write(out, 0, UINT16_MAX, &buf, &len);
+	esp_err_t r = ESP_OK;
 
-	return r == ESP_OK ? eh_cp_rpc_ll_send_evt_owned(buf, (int)len) : r;
+	if (eh_cp_rpc_out_take_buf(out, &buf, &n)) {
+		len = n;
+	} else {
+		r = eh_cp_rpc_out_alloc_write(out, 0, UINT16_MAX, &buf, &len);
+	}
+	if (r == ESP_OK) {
+		r = eh_cp_protocomm_process_rpc_evt(eh_cp_rpc_get_evt_ep(), 0, buf, (int)len);
+		free(buf);
+	}
+	return r;
 }
 
 #endif /* EH_CP_FEAT_RPC_READY */
