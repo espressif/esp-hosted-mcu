@@ -51,11 +51,11 @@ esp_err_t req_wifi_get_mac(Rpc *req,
 {
 	uint8_t mac[BSSID_BYTES_SIZE] = {0};
 
-	RPC_TEMPLATE_SIMPLE(RpcRespGetMacAddress, resp_get_mac_address,
+	RPC_TEMPLATE(RpcRespGetMacAddress, resp_get_mac_address,
 			RpcReqGetMacAddress, req_get_mac_address,
 			rpc__resp__get_mac_address__init);
 
-	RPC_RET_FAIL_IF(esp_wifi_get_mac(req->req_get_mac_address->mode, mac));
+	RPC_RET_FAIL_IF(esp_wifi_get_mac(req_payload->mode, mac));
 
 	ESP_LOGI(TAG,"mac [" MACSTR "]", MAC2STR(mac));
 

@@ -7,11 +7,13 @@
 /* Every CP RPC V2 request and event, one line each:
  *   EH_RPC_REQ(group, id, payload member, handler, 1 = rejected without payload)
  *   EH_RPC_EVT(group, id, payload member, handler)
+ * The request flag is 1 when the request message has fields. It stays 0 for
+ * requests without fields: 2.x hosts send most of them with no payload.
  * A codec defines both macros, then includes this file (no include guard). */
 
 EH_RPC_REQ(ALWAYS,            SetContext,                         set_context, set_context, 1)
 
-EH_RPC_REQ(WIFI,              GetMACAddress,                      get_mac_address, wifi_get_mac, 0)
+EH_RPC_REQ(WIFI,              GetMACAddress,                      get_mac_address, wifi_get_mac, 1)
 EH_RPC_REQ(WIFI,              SetMacAddress,                      set_mac_address, wifi_set_mac, 1)
 EH_RPC_REQ(WIFI,              GetWifiMode,                        get_wifi_mode, wifi_get_mode, 0)
 EH_RPC_REQ(WIFI,              SetWifiMode,                        set_wifi_mode, wifi_set_mode, 1)
@@ -31,7 +33,7 @@ EH_RPC_REQ(WIFI,              WifiGetConfig,                      wifi_get_confi
 EH_RPC_REQ(WIFI,              WifiScanStart,                      wifi_scan_start, wifi_scan_start, 1)
 EH_RPC_REQ(WIFI,              WifiScanStop,                       wifi_scan_stop, wifi_scan_stop, 0)
 EH_RPC_REQ(WIFI,              WifiScanGetApNum,                   wifi_scan_get_ap_num, wifi_scan_get_ap_num, 0)
-EH_RPC_REQ(WIFI,              WifiScanGetApRecords,               wifi_scan_get_ap_records, wifi_scan_get_ap_records, 0)
+EH_RPC_REQ(WIFI,              WifiScanGetApRecords,               wifi_scan_get_ap_records, wifi_scan_get_ap_records, 1)
 EH_RPC_REQ(WIFI,              WifiClearApList,                    wifi_clear_ap_list, wifi_clear_ap_list, 0)
 EH_RPC_REQ(WIFI,              WifiRestore,                        wifi_restore, wifi_restore, 0)
 EH_RPC_REQ(WIFI,              WifiClearFastConnect,               wifi_clear_fast_connect, wifi_clear_fast_connect, 0)

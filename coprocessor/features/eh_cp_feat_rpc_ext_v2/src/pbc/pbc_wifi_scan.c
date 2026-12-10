@@ -196,11 +196,11 @@ esp_err_t req_wifi_scan_get_ap_records(Rpc *req, Rpc *resp, void *priv_data)
 
 	wifi_ap_record_t *p_a_ap_list = NULL;
 
-	RPC_TEMPLATE_SIMPLE(RpcRespWifiScanGetApRecords, resp_wifi_scan_get_ap_records,
+	RPC_TEMPLATE(RpcRespWifiScanGetApRecords, resp_wifi_scan_get_ap_records,
 			RpcReqWifiScanGetApRecords, req_wifi_scan_get_ap_records,
 			rpc__resp__wifi_scan_get_ap_records__init);
 
-	EH_ASSIGN_NARROW(number, req->req_wifi_scan_get_ap_records->number);
+	EH_ASSIGN_NARROW(number, req_payload->number);
 	ret = eh_cp_wifi_scan_ap_list_get(&number, &p_a_ap_list);
 	if (ret || !number) {
 		resp_payload->resp = ret;
