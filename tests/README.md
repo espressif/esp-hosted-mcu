@@ -48,6 +48,7 @@ What each test proves: [SCENARIOS.md](SCENARIOS.md).
 | `python3 tools/eh.py test emu --regression --jobs 3` | the regression, 3 tests in parallel |
 | `python3 tools/eh.py test hw -k <expr>` | the same tests on real boards |
 | `python3 tools/eh.py test emu-mcu --manual` | also the `manual` tests |
+| `python3 tools/eh.py test emu -k <expr> --cp-overlay CONFIG_ESP_HOSTED_CP_RPC_CODEC_NANOPB=y` | the tests with every CP built with that sdkconfig line (repeatable); the CP is rebuilt with a fresh sdkconfig |
 | `cmake -S tests/unit/eh_frame -B build_unit && cmake --build build_unit && ctest --test-dir build_unit` | the `eh_frame` wire-format unit test, on the build machine |
 | `cmake -S tests/unit/eh_cp_pbc_msg -B build_unit_pbc_msg && cmake --build build_unit_pbc_msg && ctest --test-dir build_unit_pbc_msg` | the CP protobuf-c message ownership test (borrowed fields never freed), on the build machine |
 | `cmake -S tests/unit/eh_cp_npb_evt -B build_unit_npb_evt && cmake --build build_unit_npb_evt && ctest --test-dir build_unit_npb_evt` | the CP nanopb DPP URI event, encoded by nanopb and decoded by protobuf-c as on the host, on the build machine |
