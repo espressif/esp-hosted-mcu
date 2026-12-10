@@ -17,7 +17,7 @@
 #include <stdint.h>
 #include "esp_err.h"
 #include "eh_cp_master_config.h"
-#include "pb_encode.h"
+#include "msg_codec.h"
 #include "esp_wifi_types.h"
 #include "gen_v2_npb.h"
 

@@ -4,8 +4,8 @@ stages:
   - release
 
 variables:
-  # Build needs the vendored protobuf-c submodule (msg_codec compiles it); the
-  # three submodules are small (none is esp-idf, which install.sh handles).
+  # Build needs the protobuf-c and nanopb submodules (msg_codec compiles them);
+  # the four submodules are small (none is esp-idf, which install.sh handles).
   # 'normal' (not recursive) — protobuf-c.c is in the repo itself, so we skip
   # protobuf-c's own nested test submodules.
   GIT_SUBMODULE_STRATEGY: normal

@@ -31,12 +31,13 @@ add_executable(test_eh_cp_npb_evt
     ${PROTO}/src/gen_v2.c
     ${PBC}/protobuf-c/protobuf-c.c
 )
-target_compile_definitions(test_eh_cp_npb_evt PRIVATE PB_FIELD_32BIT PB_ENABLE_MALLOC)
+target_compile_definitions(test_eh_cp_npb_evt PRIVATE MSG_CODEC_NANOPB=1 PB_FIELD_32BIT PB_ENABLE_MALLOC)
 target_include_directories(test_eh_cp_npb_evt PRIVATE
     stub
     ${EXT_V2}/private_include
     ${REPO}/common/eh_common/include
     ${PROTO}/include
+    ${REPO}/common/serializers/third_party/msg_codec/include
     ${NPB}
     ${PBC}
     ${IDF}/components/esp_wifi/include

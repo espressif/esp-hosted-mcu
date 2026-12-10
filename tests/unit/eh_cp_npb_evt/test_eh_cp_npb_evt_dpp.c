@@ -9,7 +9,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include "pb_encode.h"
+#include "msg_codec.h"
 #include "eh_cp_feat_rpc_ext_v2_npb_handlers.h"
 #include "esp_dpp.h"
 #include "gen_v2.h"

@@ -1,27 +1,20 @@
 /*
- * SPDX-FileCopyrightText: 2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2025-2026 Espressif Systems (Shanghai) CO LTD
  * SPDX-License-Identifier: Apache-2.0
  *
- * msg_codec.h — Public abstraction header for the message codec layer.
- *
- * DESIGN RULE:
- *   No component in this codebase should ever directly #include
- *   <protobuf-c/protobuf-c.h>.  All protobuf-c consumers MUST go through
- *   this header.  msg_codec is the single owner of the protobuf-c vendored
- *   library and is responsible for version management and portability.
- *
- * Usage (in any component that needs protobuf-c types/macros):
- *   #include "msg_codec.h"
- *
- * Note on generated pb-c files:
- *   Files produced by protoc-gen-c (*.pb-c.h / *.pb-c.c) include
- *   <protobuf-c/protobuf-c.h> via this header's re-export below.
- *   That path resolves because msg_codec exports "protobuf-c/" as a PUBLIC
- *   include directory.  No other component should vendor or re-export
- *   protobuf-c headers independently.
+ * msg_codec.h: the one header that hand-written code includes for the protobuf
+ * runtimes. protobuf-c is always present; nanopb only in a CP built with the
+ * nanopb RPC V2 codec (MSG_CODEC_NANOPB, set by msg_codec's CMake).
+ * Generated code (gen_v1.h, gen_v2.h, gen_v2_npb.h) includes the runtime header
+ * itself; msg_codec exports that include path. See DESIGN_NOTES.md.
  */
 
 #pragma once
 
-/* Re-export the full protobuf-c runtime through the msg_codec abstraction. */
 #include <protobuf-c/protobuf-c.h>
+
+#ifdef MSG_CODEC_NANOPB
+#include <pb.h>
+#include <pb_decode.h>
+#include <pb_encode.h>
+#endif

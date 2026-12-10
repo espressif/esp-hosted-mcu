@@ -17,8 +17,7 @@
 
 #if EH_CP_RPC_CODEC_NANOPB
 
-#include "pb_decode.h"
-#include "pb_encode.h"
+#include "msg_codec.h"
 #include "gen_v2_npb.h"
 
 typedef npb_Rpc eh_cp_rpc_msg_t;

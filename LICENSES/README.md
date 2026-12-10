@@ -21,6 +21,8 @@ bundled third-party notice.
 
 - `common/serializers/third_party/msg_codec/protobuf-c/` carries its own
   BSD-3-Clause notice in `LICENSE`.
+- `common/serializers/third_party/msg_codec/nanopb/` carries its own zlib
+  notice in `LICENSE.txt`.
 - Managed components and vendored dependencies retain their own license files.
   Preserve those notices when distributing the corresponding material.
 

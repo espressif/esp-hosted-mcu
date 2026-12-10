@@ -12,16 +12,22 @@ common/serializers/
 │       ├── rpc_v1.proto             source of truth
 │       └── build_proto.sh           regenerates gen_v1.{c,h}
 ├── eh_proto_v2/                     Rpc* messages (eh_*_feat_rpc_ext_v2, host and CP)
-│   ├── include/gen_v2.h             generated
+│   ├── include/gen_v2.h             generated, protobuf-c
+│   ├── include/gen_v2_npb.h         generated, nanopb (CP nanopb codec only)
 │   ├── include/gen_v2_names.h       generated (eh_rpc_id_name_v2())
-│   ├── src/gen_v2.c                 generated
+│   ├── src/gen_v2.c                 generated, protobuf-c
+│   ├── src/gen_v2_npb.c             generated, nanopb
 │   ├── src/gen_v2_names.c           generated (RPC id -> short name)
 │   ├── src/eh_rpc_id_map_v2_asserts.c   compile-time id-range checks (hand-written)
 │   └── src/proto/
 │       ├── rpc_v2.proto             source of truth
+│       ├── rpc_v2.options           nanopb field sizes
 │       ├── build_proto.sh           regenerates every generated v2 file
 │       └── gen_rpc_id_names.py      writes gen_v2_names.{c,h}
-└── third_party/msg_codec/           protobuf-c runtime (see DESIGN_NOTES.md)
+└── third_party/msg_codec/           the protobuf runtimes (see DESIGN_NOTES.md)
+    ├── include/msg_codec.h          the one header hand-written code includes
+    ├── protobuf-c/                  submodule: host, RPC V1, protobuf-c CP
+    └── nanopb/                      submodule: nanopb CP only
 ```
 
 ## Regenerating
@@ -31,6 +37,8 @@ Edit the `.proto`, then run its `build_proto.sh`. Never edit a generated file.
 ```
 rpc_v2.proto ──► build_proto.sh ─┬─► protoc + protoc-gen-c 1.5.2 ──► include/gen_v2.h
                                  │                                   src/gen_v2.c
+                                 ├─► nanopb_generator.py ──────────► include/gen_v2_npb.h
+                                 │   (msg_codec/nanopb, rpc_v2.options)  src/gen_v2_npb.c
                                  └─► gen_rpc_id_names.py ──────────► src/gen_v2_names.c
                                                                      include/gen_v2_names.h
 
