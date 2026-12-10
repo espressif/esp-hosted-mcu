@@ -41,6 +41,8 @@ esp_err_t eh_cp_rpc_set_endpoints(const char *req_ep, int req_ep_size,
 const char *eh_cp_rpc_get_req_ep(void);
 const char *eh_cp_rpc_get_evt_ep(void);
 
+/* Serial RX callback of the transport: copies the request and queues it. */
+esp_err_t eh_cp_rpc_ll_rx(void *buf, uint16_t len, void *eb);
 esp_err_t eh_cp_protocomm_process_rpc_req(uint8_t *data, int len);
 esp_err_t eh_cp_protocomm_process_rpc_evt(const char *epname,
                                                    int event_id,
@@ -50,7 +52,6 @@ esp_err_t eh_cp_protocomm_process_rpc_evt(const char *epname,
 esp_err_t eh_cp_feat_rpc_serial_tx_lock_init(void);
 esp_err_t eh_cp_feat_rpc_serial_write(uint8_t *data, ssize_t len);
 ssize_t   eh_cp_feat_rpc_serial_read(uint8_t *data, ssize_t len);
-esp_err_t eh_cp_feat_rpc_serial_rx(void *buf, uint16_t len, void *eb);
 
 /* Protocomm path only. */
 protocomm_t *eh_cp_protocomm_get_instance(void);

@@ -418,7 +418,32 @@ esp_err_t eh_cp_rpc_set_endpoints(const char *req_ep, int req_ep_size,
 const char *eh_cp_rpc_get_req_ep(void) { return s_req_ep; }
 const char *eh_cp_rpc_get_evt_ep(void) { return s_evt_ep; }
 
-/* Runs in the transport rx task: copy (the transport reuses data) and never block. */
+/* Runs in the transport rx task: copy (the transport reuses buf) and never block. */
+esp_err_t eh_cp_rpc_ll_rx(void *buf, uint16_t len, void *eb)
+{
+	(void)eb;
+	if (!buf || len == 0) {
+		ESP_LOGW(TAG, "serial_rx: empty buffer, drop");
+		return ESP_OK;
+	}
+	ESP_LOGD(TAG, "serial_rx: len=%u", len);
+	ESP_HEXLOGV("serial_rx", buf, len, 32);
+	if (!s_ready) {
+		return ESP_ERR_INVALID_STATE;
+	}
+	if (len > MAX_SERIAL_DATA_SIZE) {
+		ESP_LOGE(TAG, "Invalid request: data=%p len=%d", buf, len);
+		return ESP_ERR_INVALID_ARG;
+	}
+	rpc_item_t it = { .kind = ITEM_REQ, .buf = malloc(len), .len = len };
+
+	if (!it.buf) {
+		return ESP_ERR_NO_MEM;
+	}
+	memcpy(it.buf, buf, len);
+	return enqueue(&it, 0);
+}
+
 esp_err_t eh_cp_protocomm_process_rpc_req(uint8_t *data, int len)
 {
 	if (!s_ready) {
@@ -428,13 +453,7 @@ esp_err_t eh_cp_protocomm_process_rpc_req(uint8_t *data, int len)
 		ESP_LOGE(TAG, "Invalid request: data=%p len=%d", data, len);
 		return ESP_ERR_INVALID_ARG;
 	}
-	rpc_item_t it = { .kind = ITEM_REQ, .buf = malloc(len), .len = (uint16_t)len };
-
-	if (!it.buf) {
-		return ESP_ERR_NO_MEM;
-	}
-	memcpy(it.buf, data, len);
-	return enqueue(&it, 0);
+	return eh_cp_rpc_ll_rx(data, (uint16_t)len, NULL);
 }
 
 esp_err_t eh_cp_rpc_ll_send_evt_owned(uint8_t *buf, int len)
