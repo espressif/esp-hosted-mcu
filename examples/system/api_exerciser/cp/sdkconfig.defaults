@@ -7,7 +7,6 @@ CONFIG_ESP_HOSTED_CP_FOR_MCU=y
 CONFIG_ESP_HOSTED_CP_RPC_V2=y
 
 #Disable enterprise support by default
-CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
 
 # BT Configuration
 CONFIG_BT_ENABLED=y
@@ -35,3 +34,13 @@ CONFIG_ESP_HOSTED_CP_FEAT_CP_EXT_COEX=y
 # have SOC_EXTERNAL_COEX_ADVANCE. Lets the coex RPC round-trip (rc from the coex
 # API) even without the physical coex wires — enough to test the RPC path.
 CONFIG_ESP_COEX_EXTERNAL_COEXIST_ENABLE=y
+
+# Every RPC the exerciser offers needs its CP feature: a feature left out has no
+# row in the CP's dispatch table, and the host gets ESP_ERR_NOT_SUPPORTED.
+CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=y
+CONFIG_ESP_HOSTED_CP_FEAT_WIFI_EXT_ENT=y
+CONFIG_ESP_WIFI_SUITE_B_192=y
+CONFIG_ESP_WIFI_DPP_SUPPORT=y
+CONFIG_ESP_HOSTED_CP_FEAT_WIFI_EXT_DPP=y
+CONFIG_ESP_HOSTED_CP_FEAT_DEBUG=y
+CONFIG_ESP_HOSTED_CP_FEAT_DEBUG_MEM_MONITOR=y

@@ -57,6 +57,16 @@ static void eh_wifi_evt(void *arg, esp_event_base_t base, int32_t id, void *data
         printf("EH event wifi_scan_done status=%u number=%u\n",
                (unsigned int)e->status, (unsigned int)e->number);
         fflush(stdout);
+#if defined(CONFIG_ESP_HOSTED_HOST_FEAT_WIFI_EXT_DPP_READY)
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_DPP_URI_READY && data) {
+        const wifi_event_dpp_uri_ready_t *e = data;
+        printf("EH event dpp_uri_ready len=%u uri=%s\n", (unsigned int)e->uri_data_len, e->uri);
+        fflush(stdout);
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_DPP_FAILED && data) {
+        printf("EH event dpp_failed reason=%d\n",
+               ((const wifi_event_dpp_failed_t *)data)->failure_reason);
+        fflush(stdout);
+#endif
     }
 }
 

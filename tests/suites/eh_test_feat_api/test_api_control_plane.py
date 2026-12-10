@@ -38,10 +38,10 @@ EX = 'system/api_exerciser'
 # GPIO 4 is the spi_fd DR line — read the DR state, not the driven level.)
 
 
-def _ready(bench, t, wake=False):
+def _ready(bench, t, wake=False, overlay=None, cp_overlay=None):
     # wake=True asks the factory for a net-provisioned bench (emu: --net + the
     # `myssid` softap, caps gains `wifi_ap`) so a STA can actually associate.
-    b = bench(EX, 'mcu_host', t, timeout='120s', wake=wake)
+    b = bench(EX, 'mcu_host', t, timeout='120s', wake=wake, overlay=overlay, cp_overlay=cp_overlay)
     if t == 'spi_hd':
         # Default build is 4-line; the host must switch up once the CP caps land.
         r = eh_test_expect(b['host'], r'SPI-HD data lines: 4 ',
@@ -364,6 +364,200 @@ def test_control_plane(bench, transport, bench_gpio, request):
     _drivable(host, t, 'wifi_set_bandwidth sta 1')
     _drivable(host, t, 'wifi_deauth_sta 1')
 
+
+# The features these tests need, also set in the exerciser's own sdkconfig.defaults.
+# The emulator runs its superset images instead (host_super, cp_full), which lack
+# some of them, so the tests name all of them.
+EXT_HOST_OVL = ('CONFIG_ESP_HOSTED_HOST_FEAT_WIFI_EXT_ENT=y',
+                'CONFIG_ESP_HOSTED_HOST_FEAT_WIFI_EXT_DPP=y',
+                'CONFIG_ESP_HOSTED_HOST_FEAT_MEM_MONITOR=y')
+# Without Suite-B the CP's IDF call returns ESP_FAIL, the same value the host
+# returns when it sends nothing.
+EXT_CP_OVL = ('CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=y', 'CONFIG_ESP_HOSTED_CP_FEAT_WIFI_EXT_ENT=y',
+              'CONFIG_ESP_WIFI_SUITE_B_192=y',
+              'CONFIG_ESP_WIFI_DPP_SUPPORT=y', 'CONFIG_ESP_HOSTED_CP_FEAT_WIFI_EXT_DPP=y',
+              'CONFIG_ESP_HOSTED_CP_FEAT_DEBUG=y', 'CONFIG_ESP_HOSTED_CP_FEAT_DEBUG_MEM_MONITOR=y')
+EXT_RESTORE = ('wifi_ent_clear_identity', 'wifi_ent_clear_username', 'wifi_ent_clear_password',
+               'wifi_ent_clear_new_password', 'wifi_ent_clear_ca_cert', 'wifi_ent_clear_cert_key',
+               'wifi_ent_set_time_check 0', 'wifi_ent_enable 0', 'wifi_dpp_deinit',
+               'sys_mem_monitor 1')
+
+
+def _ext_restore(host):
+    for cmd in EXT_RESTORE:
+        host.write(cmd)
+        eh_test_expect(host, r'EH rc=-?\d+ cmd=' + cmd.split()[0], fail=FAIL, timeout=20)
+    _wifi_restore(host)
+
+
+def _field(host, t, cmd, pat):
+    """Runs cmd, asserts rc=0 and returns the first group of pat in its line."""
+    mark = _mark(host)
+    host.write(cmd)
+    full = r'EH rc=0 cmd=' + cmd.split()[0] + ' ' + pat
+    r = eh_test_expect(host, full, fail=FAIL, timeout=20)
+    assert r.ok, f'[{t}] {cmd}: {r.matched}'
+    return re.search(full, _since(host, mark)).group(1)
+
+
+def _ext_ready(bench, t, request):
+    host, caps = _ready(bench, t, overlay=EXT_HOST_OVL, cp_overlay=EXT_CP_OVL)
+    request.addfinalizer(lambda: _ext_restore(host))
+    return host, caps
+
+
+# RPCs the control_plane sweep does not reach, one test per feature. A getter that
+# reads back what the setter wrote, a CP value in the response, or a CP-side
+# argument check proves the CP handler ran. Checks of known bugs come last in
+# each test, so a failure there cannot hide the checks before it.
+EXT_WIRES = ['sdio']
+
+
+@pytest.mark.system
+@pytest.mark.parametrize('transport', EXT_WIRES)
+def test_ext_wifi_enterprise(bench, transport, request):
+    host, _ = _ext_ready(bench, transport, request)
+    t = transport
+    # Only the time-check flag can be read back. The other setters are checked by
+    # rc=0 from the CP; the clear calls return void, so rc=0 there means "sent".
+    _roundtrip(host, t, 'wifi_ent_get_time_check', 'disable', 'wifi_ent_set_time_check {}', 0, 1)
+    _ok(host, t, 'wifi_ent_enable 1')
+    for f in ('identity', 'username', 'password', 'new_password'):
+        _ok(host, t, f'wifi_ent_set_{f} eh-{f}')
+        _ok(host, t, f'wifi_ent_clear_{f}')
+    # The CP takes requests up to 16 KiB: a 16000 B cert fits. It drops a 17000 B
+    # one without a reply, so the host times out (rc=-1) and the link stays up.
+    for n in (2048, 8000, 12000, 16000):
+        _ok(host, t, f'wifi_ent_set_ca_cert {n}')
+    _rc(host, t, 'wifi_ent_set_ca_cert 17000', [-1])
+    _ok(host, t, 'wifi_ent_get_time_check', 'disable=0')
+    _ok(host, t, 'wifi_ent_clear_ca_cert')
+    _ok(host, t, 'wifi_ent_set_cert_key 2048 1700 keypw')
+    _ok(host, t, 'wifi_ent_clear_cert_key')
+    for m in (0, 1, 4):
+        _ok(host, t, f'wifi_ent_set_ttls_phase2 {m}')
+    for cmd in ('wifi_ent_set_suiteb 1', 'wifi_ent_set_suiteb 0', 'wifi_ent_set_pac_file 2048',
+                'wifi_ent_set_fast_params 1 2 1', 'wifi_ent_use_cert_bundle 1',
+                'wifi_ent_use_cert_bundle 0', 'wifi_ent_enable 0'):
+        _ok(host, t, cmd)
+    _ok(host, t, 'wifi_ent_set_domain_name eh.example')
+    _ok(host, t, 'wifi_ent_set_eap_methods 15')
+
+
+@pytest.mark.system
+@pytest.mark.parametrize('transport', EXT_WIRES)
+def test_ext_wifi_dpp(bench, transport, request):
+    host, _ = _ext_ready(bench, transport, request)
+    t = transport
+    # The URI the CP generates comes back as an event, with the info string when
+    # the host gives one.
+    for info, uri in (('', r'DPP:C:81/6;M:[0-9a-f:]+;K:'),
+                      (' eh-test', r'DPP:C:81/6;M:[0-9a-f:]+;I:eh-test;K:')):
+        _ok(host, t, 'wifi_dpp_init')
+        _ok(host, t, 'wifi_dpp_bootstrap 6' + info)
+        r = eh_test_expect(host, r'EH event dpp_uri_ready len=\d+ uri=' + uri, fail=FAIL, timeout=20)
+        assert r.ok, f'[{t}] dpp bootstrap{info}: {r.matched}'
+        _ok(host, t, 'wifi_dpp_listen 1')
+        _ok(host, t, 'wifi_dpp_listen 0')
+        _ok(host, t, 'wifi_dpp_deinit')
+    # A given private key fixes the public key in the URI: the same K: twice. The key
+    # is the hex of its DER form, built as IDF's dpp-enrollee example does from a raw
+    # P-256 key. Test-only key.
+    key = ('30310201010420'
+           'd4ae18c42c2ed25a09d0dc5031106518eb834f4975a1bf268bcf0a84b32cb708'
+           'a00a06082a8648ce3d030107')
+    ks = []
+    for _ in range(2):
+        _ok(host, t, 'wifi_dpp_init')
+        mark = _mark(host)
+        _ok(host, t, 'wifi_dpp_bootstrap 6 - ' + key)
+        uri = r'EH event dpp_uri_ready len=\d+ uri=DPP:C:81/6;M:[0-9a-f:]+;K:([^;]+);'
+        r = eh_test_expect(host, uri, fail=FAIL, timeout=20)
+        assert r.ok, f'[{t}] dpp bootstrap with key: {r.matched}'
+        ks.append(re.search(uri, _since(host, mark)).group(1))
+        _ok(host, t, 'wifi_dpp_deinit')
+    assert ks[0] == ks[1], f'[{t}] same key, different K: {ks}'
+
+
+@pytest.mark.system
+@pytest.mark.parametrize('transport', EXT_WIRES)
+def test_ext_wifi_settings(bench, transport, substrate, request):
+    host, _ = _ext_ready(bench, transport, request)
+    t = transport
+    # The emulator's CP is a 2.4 GHz-only C6 with a soft AP on air; a bench
+    # may have neither.
+    emu = substrate == 'emu'
+    _ok(host, t, 'wifi_set_country_struct JP 1 13 1')
+    _ok(host, t, 'wifi_get_country_struct', 'cc=JP schan=1 nchan=13 policy=1')
+    base = _field(host, t, 'wifi_get_scan_params', r'(active=\d+-\d+ passive=\d+ home_dwell=\d+)')
+    _ok(host, t, 'wifi_set_scan_params 50 120 360 30')
+    _ok(host, t, 'wifi_get_scan_params', 'active=50-120 passive=360 home_dwell=30')
+    a_min, a_max, pas, dwell = re.findall(r'\d+', base)
+    _ok(host, t, f'wifi_set_scan_params {a_min} {a_max} {pas} {dwell}')
+    _ok(host, t, 'wifi_get_scan_params', re.escape(base))
+    _ok(host, t, 'wifi_scan_start 1')
+    if emu:
+        _ok(host, t, 'wifi_scan_get_ap_record', r'ssid=\S+ rssi=-\d+ ch=\d+')
+    else:
+        _drivable(host, t, 'wifi_scan_get_ap_record')
+    # The 5 GHz values are written back unchanged; on the 2.4 GHz-only emulator CP
+    # they are 0, which keeps the known bug below from failing these steps.
+    proto, p5 = re.findall(r'0x[0-9a-f]+', _field(host, t, 'wifi_get_protocols sta',
+                                                  r'(ghz_2g=0x[0-9a-f]+ ghz_5g=0x[0-9a-f]+)'))
+    p5 = '0x0' if emu else p5
+    # On a dual-band CP in auto band mode, IDF refuses the single-band getters
+    # (ESP_ERR_NOT_SUPPORTED) and points to the *_protocols / *_bandwidths ones.
+    dual = p5 != '0x0'
+    _rc(host, t, f'wifi_set_protocols sta 0x1f {p5}', [0x102])   # 0x10 is 11a: 5 GHz only
+    _ok(host, t, f'wifi_set_protocols sta 0x7 {p5}')
+    _ok(host, t, 'wifi_get_protocols sta', 'ghz_2g=0x7 ')
+    _ok(host, t, f'wifi_set_protocols sta {proto} {p5}')
+    if dual:
+        _rc(host, t, 'wifi_get_protocol sta', [0x106])
+    else:
+        _ok(host, t, 'wifi_get_protocol sta', f'proto=0x{int(proto, 16):02x}')
+    b5 = '0' if emu else _field(host, t, 'wifi_get_bandwidths sta', r'ghz_2g=\d ghz_5g=(\d+)')
+    _ok(host, t, f'wifi_set_bandwidths sta 1 {b5}')
+    _ok(host, t, 'wifi_get_bandwidths sta', 'ghz_2g=1 ')
+    if dual:
+        _rc(host, t, 'wifi_get_bandwidth sta', [0x106])
+    else:
+        _ok(host, t, 'wifi_get_bandwidth sta', 'bw=1')
+    for cmd in ('wifi_sta_twt_config 1 0', 'wifi_disable_pmf_config sta',
+                'wifi_set_okc_support 1', 'wifi_set_okc_support 0'):
+        _ok(host, t, cmd)
+    # A 2.4 GHz-only CP reports no 5 GHz protocol or bandwidth.
+    if emu:
+        _ok(host, t, 'wifi_get_protocols sta', r'ghz_2g=0x[0-9a-f]+ ghz_5g=0x0\b')
+        _ok(host, t, 'wifi_get_bandwidths sta', r'ghz_2g=\d ghz_5g=0\b')
+
+
+@pytest.mark.system
+@pytest.mark.parametrize('transport', EXT_WIRES)
+def test_ext_system(bench, transport, bench_gpio, request):
+    host, caps = _ext_ready(bench, transport, request)
+    t = transport
+    mac = _field(host, t, 'sys_iface_mac get 0', r'mac=([0-9a-f:]{17})')
+    _ok(host, t, 'sys_iface_mac set 0 02:11:22:33:44:55', 'mac=02:11:22:33:44:55')
+    _ok(host, t, 'sys_iface_mac get 0', 'mac=02:11:22:33:44:55')
+    _ok(host, t, f'sys_iface_mac set 0 {mac}')
+    _ok(host, t, 'sys_iface_mac get 0', f'mac={mac}')
+    # The CP checks an enable: no interval, or no threshold without report_always.
+    _rc(host, t, 'sys_mem_monitor 2 0 1', [0x102])
+    _rc(host, t, 'sys_mem_monitor 2 10 0', [0x102])
+    # The response echoes the request's config; a query (0) reads the interval set.
+    _ok(host, t, 'sys_mem_monitor 2 10 1', r'config=2 interval=10 total=[1-9]\d*')
+    _ok(host, t, 'sys_mem_monitor 0', r'config=0 interval=10 total=[1-9]\d*')
+    _ok(host, t, 'sys_mem_monitor 1')
+    pin = bench_gpio.get('pin')
+    if pin is not None:
+        _ok(host, t, 'gpio_init')
+        _ok(host, t, f'gpio_config {pin} 2 0 0')
+        for level in (1, 0):
+            _ok(host, t, f'gpio_set_level {pin} {level}')
+            if CAP_GPIO_LOOPBACK in caps:
+                _ok(host, t, f'gpio_get_level {pin}', f'level={level}')
+        _ok(host, t, f'gpio_reset_pin {pin}')
 
 _SPI_ASSOC_FLAKE = ("emu-under-load: post-assoc wifi_sta_get_ap_info times out (rc=-1, "
     "'no response ... msg_id=294') ~1/3 on SPI under --jobs auto — the emulated C6, "

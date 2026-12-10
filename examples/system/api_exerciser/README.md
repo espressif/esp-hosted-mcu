@@ -77,7 +77,13 @@ CONFIG_ESP_HOSTED_CP_FEAT_WIFI=y          # Wi-Fi API surface
 CONFIG_ESP_HOSTED_CP_FEAT_GPIO_EXP=y      # GPIO expander API surface
 CONFIG_ESP_HOSTED_CP_FEAT_CP_EXT_COEX=y   # external-coexistence API surface
 CONFIG_ESP_HOSTED_CP_FEAT_PHY_ANT=y       # PHY antenna API surface
+CONFIG_ESP_HOSTED_CP_FEAT_WIFI_EXT_ENT=y  # Wi-Fi Enterprise (+ ESP_WIFI_ENTERPRISE_SUPPORT, ESP_WIFI_SUITE_B_192)
+CONFIG_ESP_HOSTED_CP_FEAT_WIFI_EXT_DPP=y  # Wi-Fi DPP (+ ESP_WIFI_DPP_SUPPORT)
+CONFIG_ESP_HOSTED_CP_FEAT_DEBUG_MEM_MONITOR=y  # memory monitor (+ ESP_HOSTED_CP_FEAT_DEBUG)
 ```
+
+A feature left out has no row in the co-processor's RPC dispatch table: the
+host then gets `ESP_ERR_NOT_SUPPORTED` for each of its commands.
 
 Dropping one of these removes the matching commands, and the tests that
 drive them fail rather than skip.
@@ -97,12 +103,18 @@ CONFIG_ESP_HOSTED_HOST_FEAT_WIFI=y
 CONFIG_ESP_HOSTED_HOST_FEAT_GPIO_EXP=y
 CONFIG_ESP_HOSTED_HOST_FEAT_CP_EXT_COEX=y
 CONFIG_ESP_HOSTED_HOST_FEAT_PHY_ANT=y
+CONFIG_ESP_HOSTED_HOST_FEAT_WIFI_EXT_ENT=y   # wifi_ent_* commands
+CONFIG_ESP_HOSTED_HOST_FEAT_WIFI_EXT_DPP=y   # wifi_dpp_* commands
+CONFIG_ESP_HOSTED_HOST_FEAT_MEM_MONITOR=y    # sys_mem_monitor
 ```
 
 The co-processor must enable the matching CP-side features.
 
 Dropping one of these removes the matching commands, and the tests that
 drive them fail rather than skip.
+
+The emulator runs these commands on its own superset images; the `test_ext_*`
+tests add the same features to them with an overlay.
 <!-- esp_host-stop -->
 
 ## Run
@@ -127,9 +139,9 @@ that it differed.
 
 ## Adding coverage
 
-Add a row to `mcu_host/main/eh_api_cmd.c`'s command table (one thin
-`argv → eh_host_* call → eh_out(...)` wrapper), then a pytest data file under
-`tests/emu-mcu/eh_test_feat_api/`. No emulator change is needed for the
+Add a row to `common/eh_api_cmd.c`'s command table (one thin
+`argv → eh_host_* call → eh_out(...)` wrapper), then a test step in
+`tests/suites/eh_test_feat_api/test_api_control_plane.py`. No emulator change is needed for the
 scalar/string API surface (SCENARIO_BACKLOG bucket **B2**).
 
 ## USB OTG host (ESP32-P4)
