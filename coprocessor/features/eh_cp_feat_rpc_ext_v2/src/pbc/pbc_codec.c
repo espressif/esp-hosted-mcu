@@ -50,64 +50,6 @@ static void rpc_out_set(Rpc *msg, eh_cp_rpc_out_t *out)
     *out = (eh_cp_rpc_out_t){ rpc_out_size, rpc_out_write, rpc_out_done, msg };
 }
 
-esp_err_t eh_cp_rpc_v2_req_prep(void *ctx, uint32_t msg_id, const uint8_t *inbuf,
-                           uint16_t inlen, eh_cp_rpc_out_t *out)
-{
-    Rpc *req;
-    Rpc *resp = eh_cp_pbc_msg_new();
-
-    (void)ctx;
-    if (!resp) {
-        ESP_LOGE(TAG, "%s calloc failed", __func__);
-        return ESP_ERR_NO_MEM;
-    }
-    req = rpc__unpack(NULL, inlen, inbuf);
-    if (!req) {
-        ESP_LOGE(TAG, "rpc__unpack failed (msg_id=0x%"PRIx32" inlen=%u)", msg_id, inlen);
-        eh_cp_pbc_msg_free(resp);
-        return ESP_FAIL;
-    }
-    resp->msg_type = RPC_TYPE__Resp;
-    resp->msg_id = req->msg_id - RPC_ID__Req_Base + RPC_ID__Resp_Base;
-    resp->uid = req->uid;
-    resp->payload_case = resp->msg_id;
-
-    esp_err_t ret = eh_cp_feat_rpc_ext_v2_rpc_req_dispatcher(req, resp, NULL);
-
-    if (ret) {
-        ESP_LOGE(TAG, "req dispatcher error %d for msg_id=0x%x", ret, req->msg_id);
-    }
-    rpc__free_unpacked(req, NULL);
-    if (ret) {
-        eh_cp_pbc_msg_free(resp);
-        return ESP_FAIL;
-    }
-    rpc_out_set(resp, out);
-    return ESP_OK;
-}
-
-esp_err_t eh_cp_rpc_v2_evt_prep(void *ctx, uint32_t event_id, const void *data,
-                           uint16_t len, eh_cp_rpc_out_t *out)
-{
-    Rpc *ntfy = eh_cp_pbc_msg_new();
-
-    (void)ctx;
-    if (!ntfy) {
-        ESP_LOGE(TAG, "%s calloc failed", __func__);
-        return ESP_ERR_NO_MEM;
-    }
-    ntfy->msg_id = event_id;
-    ntfy->msg_type = RPC_TYPE__Event;
-    ntfy->payload_case = ntfy->msg_id;
-    if (eh_cp_feat_rpc_ext_v2_rpc_evt_dispatcher(ntfy, NULL, data, len)) {
-        ESP_LOGE(TAG, "evt dispatcher error for event_id=0x%"PRIx32, event_id);
-        eh_cp_pbc_msg_free(ntfy);
-        return ESP_FAIL;
-    }
-    rpc_out_set(ntfy, out);
-    return ESP_OK;
-}
-
 /* A list row names the payload member of its id. */
 #define EH_RPC_REQ(grp, id, member, fn, need) \
     _Static_assert(sizeof(((Rpc *)0)->req_##member) == sizeof(void *), #id);
@@ -173,66 +115,92 @@ static const pbc_evt_fn_t s_evt[EH_RPC_V2_EVT_MAX - EH_RPC_V2_EVT_BASE] = {
 #undef EH_RPC_EVT
 };
 
-esp_err_t eh_cp_feat_rpc_ext_v2_rpc_req_dispatcher(Rpc *req, Rpc *resp, void *priv_data)
+esp_err_t eh_cp_rpc_v2_req_prep(void *ctx, uint32_t msg_id, const uint8_t *inbuf,
+                           uint16_t inlen, eh_cp_rpc_out_t *out)
 {
-    esp_err_t ret = ESP_OK;
+    Rpc *req;
+    Rpc *resp = eh_cp_pbc_msg_new();
     pbc_req_fn_t fn;
+    esp_err_t ret = ESP_OK;
 
-    if (!req || !resp) {
-        ESP_LOGE(TAG_REQ, "Invalid parameters in command");
+    (void)ctx;
+    if (!resp) {
+        ESP_LOGE(TAG, "%s calloc failed", __func__);
+        return ESP_ERR_NO_MEM;
+    }
+    req = rpc__unpack(NULL, inlen, inbuf);
+    if (!req) {
+        ESP_LOGE(TAG, "rpc__unpack failed (msg_id=0x%"PRIx32" inlen=%u)", msg_id, inlen);
+        eh_cp_pbc_msg_free(resp);
         return ESP_FAIL;
     }
+    resp->msg_type = RPC_TYPE__Resp;
+    resp->msg_id = req->msg_id - RPC_ID__Req_Base + RPC_ID__Resp_Base;
+    resp->uid = req->uid;
+    resp->payload_case = resp->msg_id;
 
     ESP_LOGD(TAG_REQ, "Received Req [0x%x]", req->msg_id);
-
     if ((req->msg_id <= RPC_ID__Req_Base) ||
         (req->msg_id >= RPC_ID__Req_Max)) {
         ESP_LOGE(TAG_REQ, "Invalid command request lookup");
         resp->msg_id = RPC_ID__Resp_Base;
-        return ESP_OK;
-    }
-
-    fn = s_req[req->msg_id - EH_RPC_V2_REQ_BASE];
-    if (!fn) {
+    } else if (!(fn = s_req[req->msg_id - EH_RPC_V2_REQ_BASE])) {
         ESP_LOGE(TAG_REQ, "Unsupported command request [0x%x]", req->msg_id);
         resp->msg_id = RPC_ID__Resp_Base;
-        return ESP_OK;
-    }
-    ret = fn(req, resp, priv_data);
-
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG_REQ, "Error executing command handler for [0x%x]", req->msg_id);
-    }
+    } else {
+        ret = fn(req, resp, NULL);
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG_REQ, "Error executing command handler for [0x%x]", req->msg_id);
+        }
 #if EH_CP_FEAT_WIFI_READY
-    /* A re-init stops the CP's own station: that stop reaches the host first. */
-    if (req->msg_id == RPC_ID__Req_WifiInit) {
-        eh_cp_feat_wifi_reports_flush();
-    }
+        /* A re-init stops the CP's own station: that stop reaches the host first. */
+        if (req->msg_id == RPC_ID__Req_WifiInit) {
+            eh_cp_feat_wifi_reports_flush();
+        }
 #endif
+    }
 
-    return ret;
+    if (ret) {
+        ESP_LOGE(TAG, "req dispatcher error %d for msg_id=0x%x", ret, req->msg_id);
+    }
+    rpc__free_unpacked(req, NULL);
+    if (ret) {
+        eh_cp_pbc_msg_free(resp);
+        return ESP_FAIL;
+    }
+    rpc_out_set(resp, out);
+    return ESP_OK;
 }
 
-esp_err_t eh_cp_feat_rpc_ext_v2_rpc_evt_dispatcher(Rpc *ntfy, void *priv_data, const uint8_t *inbuf, size_t inlen)
+esp_err_t eh_cp_rpc_v2_evt_prep(void *ctx, uint32_t event_id, const void *data,
+                           uint16_t len, eh_cp_rpc_out_t *out)
 {
-    int ret = SUCCESS;
-    const ssize_t inlen_s = (ssize_t)inlen;  /* buffer length, always >= 0 */
-    const uint32_t id = ntfy->msg_id;
-    pbc_evt_fn_t fn;
+    Rpc *ntfy = eh_cp_pbc_msg_new();
+    const pbc_evt_fn_t fn = (event_id > EH_RPC_V2_EVT_BASE && event_id < EH_RPC_V2_EVT_MAX) ?
+                            s_evt[event_id - EH_RPC_V2_EVT_BASE] : NULL;
+    int ret;
 
-    fn = (id > EH_RPC_V2_EVT_BASE && id < EH_RPC_V2_EVT_MAX) ? s_evt[id - EH_RPC_V2_EVT_BASE] : NULL;
+    (void)ctx;
+    if (!ntfy) {
+        ESP_LOGE(TAG, "%s calloc failed", __func__);
+        return ESP_ERR_NO_MEM;
+    }
+    ntfy->msg_id = event_id;
+    ntfy->msg_type = RPC_TYPE__Event;
+    ntfy->payload_case = ntfy->msg_id;
     if (fn) {
-        ret = fn(ntfy, inbuf, inlen_s);
+        ret = fn(ntfy, data, (ssize_t)len);
     } else {
         ESP_LOGE(TAG_EVT, "Incorrect/unsupported Ctrl Notification[%u]\n", ntfy->msg_id);
         ret = FAILURE;
     }
-
     if (ret) {
         ESP_LOGI(TAG_EVT, "notification[%u] not sent\n", ntfy->msg_id);
+        ESP_LOGE(TAG, "evt dispatcher error for event_id=0x%"PRIx32, event_id);
+        eh_cp_pbc_msg_free(ntfy);
         return ESP_FAIL;
     }
-
+    rpc_out_set(ntfy, out);
     return ESP_OK;
 }
 

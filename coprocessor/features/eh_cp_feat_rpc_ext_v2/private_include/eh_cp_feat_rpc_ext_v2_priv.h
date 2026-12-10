@@ -281,9 +281,6 @@ static inline bool eh_cp_dup_str_bounded(ProtobufCBinaryData *dest,
       return ESP_OK;                                                             \
     }
 
-/* protobuf-c dispatchers */
-esp_err_t eh_cp_feat_rpc_ext_v2_rpc_evt_dispatcher(Rpc *ntfy, void *priv_data, const uint8_t *inbuf, size_t inlen);
-esp_err_t eh_cp_feat_rpc_ext_v2_rpc_req_dispatcher(Rpc *req, Rpc *resp, void *priv_data);
 
 /* System RPC Request Handlers - these exist in eh_cp_feat_rpc_ext_v2_rpc_handler_req_system.c */
 esp_err_t req_ota_begin(Rpc *req, Rpc *resp, void *priv_data);
