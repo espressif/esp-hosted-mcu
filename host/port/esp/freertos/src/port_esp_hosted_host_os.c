@@ -642,49 +642,6 @@ int hosted_destroy_semaphore(void * semaphore_handle)
 	return ret;
 }
 
-#ifdef H_USE_MEMPOOL
-static void * hosted_create_spinlock(void)
-{
-	spinlock_handle_t spin_dummy = portMUX_INITIALIZER_UNLOCKED;
-	spinlock_handle_t *spin_id = NULL;
-
-	spin_id = (spinlock_handle_t*)hosted_malloc(
-			sizeof(spinlock_handle_t));
-
-	if (!spin_id) {
-		ESP_LOGE(TAG, "mut allocation failed\n");
-		return NULL;
-	}
-
-	*spin_id = spin_dummy;
-
-	//hosted_unlock_mutex(*mut_id);
-
-	return spin_id;
-}
-
-void* hosted_create_lock_mempool(void)
-{
-	return hosted_create_spinlock();
-}
-void hosted_lock_mempool(void *lock_handle)
-{
-	assert(lock_handle);
-	portENTER_CRITICAL((spinlock_handle_t *)lock_handle);
-}
-
-void hosted_unlock_mempool(void *lock_handle)
-{
-	assert(lock_handle);
-	portEXIT_CRITICAL((spinlock_handle_t *)lock_handle);
-}
-
-void hosted_destroy_lock_mempool(void *lock_handle)
-{
-	assert(lock_handle);
-	HOSTED_FREE(lock_handle);
-}
-#endif
 /* -------- Timers  ---------- */
 int hosted_timer_stop(void *timer_handle)
 {
@@ -1012,12 +969,6 @@ hosted_osi_funcs_t g_hosted_osi_funcs = {
 	._h_timer_stop               =  hosted_timer_stop              ,
 	._h_timer_start              =  hosted_timer_start             ,
 	._h_get_time_ms              =  hosted_get_time_ms             ,
-#ifdef H_USE_MEMPOOL
-	._h_create_lock_mempool      =  hosted_create_lock_mempool     ,
-	._h_lock_mempool             =  hosted_lock_mempool            ,
-	._h_unlock_mempool           =  hosted_unlock_mempool          ,
-	._h_destroy_lock_mempool     =  hosted_destroy_lock_mempool    ,
-#endif
 	._h_config_gpio              =  hosted_config_gpio             ,
 	._h_config_gpio_as_interrupt =  hosted_setup_gpio_interrupt,
 	._h_teardown_gpio_interrupt  =  hosted_teardown_gpio_interrupt,
