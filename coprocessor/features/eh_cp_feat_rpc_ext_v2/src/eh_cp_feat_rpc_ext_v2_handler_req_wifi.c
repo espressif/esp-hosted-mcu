@@ -2130,10 +2130,17 @@ esp_err_t req_eap_set_domain_name(Rpc *req, Rpc *resp, void *priv_data)
 				RpcReqEapSetDomainName, req_eap_set_domain_name,
 				rpc__resp__eap_set_domain_name__init);
 
-	const char *domain_name = (const char *)req_payload->domain_name.data;
-	RPC_RET_FAIL_IF(!req_payload->domain_name.data);
-
-	RPC_RET_FAIL_IF(esp_eap_client_set_domain_name(domain_name));
+	/* The name arrives with or without its NUL depending on the host version;
+	 * IDF reads a C string: copy and terminate. */
+	RPC_RET_FAIL_IF(!req_payload->domain_name.data || !req_payload->domain_name.len);
+	char *domain_name = calloc(1, req_payload->domain_name.len + 1);
+	if (!domain_name) {
+		return ESP_ERR_NO_MEM;
+	}
+	memcpy(domain_name, req_payload->domain_name.data, req_payload->domain_name.len);
+	int rc = esp_eap_client_set_domain_name(domain_name);
+	free(domain_name);
+	RPC_RET_FAIL_IF(rc);
 	return ESP_OK;
 }
 #endif

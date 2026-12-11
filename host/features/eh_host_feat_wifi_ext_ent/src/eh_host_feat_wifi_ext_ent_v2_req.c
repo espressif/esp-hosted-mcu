@@ -3,6 +3,7 @@
  * Bodies moved verbatim from central pack.c. */
 
 #include "rpc_ext_v2_pack_priv.h"
+#include "eh_host_port_wifi.h"  /* EH_HOST_GOT_* gates of the composers below */
 
 #if EH_HOST_FEAT_WIFI_EXT_ENT_READY
 
