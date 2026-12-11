@@ -327,6 +327,18 @@
 #  define EH_CP_FEAT_RPC_EXT_V2_READY 0
 #endif
 
+#ifdef CONFIG_EH_TRANSPORT_CP_USB_OTG_DEVICE_RNDIS
+#  define EH_CP_TRANSPORT_USB_RNDIS 1
+#else
+#  define EH_CP_TRANSPORT_USB_RNDIS 0
+#endif
+
+#ifdef CONFIG_ESP_HOSTED_CP_RPC_CODEC_NANOPB
+#  define EH_CP_RPC_CODEC_NANOPB 1
+#else
+#  define EH_CP_RPC_CODEC_NANOPB 0
+#endif
+
 #ifdef CONFIG_ESP_HOSTED_CP_FEAT_WIFI_EXT_ITWT_READY
 #  define EH_CP_FEAT_WIFI_EXT_ITWT_READY    1
 #else
@@ -424,6 +436,13 @@
 #  define EH_CP_TASK_STACK_SIZE      CONFIG_ESP_HOSTED_DEFAULT_TASK_STACK_SIZE
 #else
 #  define EH_CP_TASK_STACK_SIZE      4096
+#endif
+
+/* RPC queue depth: must absorb the Wi-Fi re-init event burst (6+ events). */
+#if defined(CONFIG_IDF_TARGET_ESP32C2)
+#  define EH_CP_RPC_Q_MAX            6
+#else
+#  define EH_CP_RPC_Q_MAX            20
 #endif
 
 #ifdef CONFIG_ESP_HOSTED_TASK_PRIORITY_LOW

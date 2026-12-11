@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """RF certification test — console contract over the hosted link.
 
 The emulator stubs the PHY registers (esp-emu src/periph/wifi_phy.rs), so these
@@ -58,3 +60,17 @@ def test_rf_cert_console(bench):
     host.write('phy_cert_esp_ble_tx -n 0 -l 37 -t 2 -m 5')
     assert not eh_test_expect(host, r'rf_cert_rpc',
                               timeout=15).ok, 'start refused after cmdstop'
+
+    # Every other PHY RPC once. The console prints an rf_cert_rpc line for any
+    # rc other than 0, including a CP without the handler (NOT_SUPPORTED); argtable
+    # and the console print the other two for a command that never ran.
+    for cmd in ('phy_cert_cmdstop',
+                'phy_cert_tx_contin_en 1', 'phy_cert_tx_contin_en 0',
+                'phy_cert_cbw40m_en 1', 'phy_cert_cbw40m_en 0',
+                'phy_cert_phy_11ax_tx_set -f 0 -p 0 -g 0 -i 0',
+                'phy_cert_wifiscwout -e 1 -c 6 -p 0', 'phy_cert_wifiscwout -e 0 -c 6 -p 0',
+                'phy_cert_esp_ble_rx -n 0 -s 0 -r 0', 'phy_cert_cmdstop',
+                'phy_cert_bt_tx_tone -e 1 -n 0 -p 0', 'phy_cert_bt_tx_tone -e 0 -n 0 -p 0'):
+        host.write(cmd)
+        assert not eh_test_expect(host, r'rf_cert_rpc|Unrecognized command|invalid option',
+                                  timeout=8).ok, cmd

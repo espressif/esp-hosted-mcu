@@ -1,0 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+/* Logging off for the host build of the CP message helper. */
+#pragma once
+#define ESP_LOGE(tag, ...) ((void)(tag))

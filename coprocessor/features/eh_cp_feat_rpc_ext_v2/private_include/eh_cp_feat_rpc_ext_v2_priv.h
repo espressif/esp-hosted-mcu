@@ -17,6 +17,7 @@
 #include "esp_event.h"
 #include "eh_cp_idf_compat.h"
 #include "eh_cp_master_config.h"
+#include "eh_cp_rpc_out.h"
 
 /* Component headers */
 #if EH_CP_FEAT_PEER_DATA_READY
@@ -28,8 +29,12 @@
 #endif
 #include "eh_cp_feat_rpc_ext_v2.h"
 #include "eh_cp_event.h"
+#if !EH_CP_RPC_CODEC_NANOPB
 #include "eh_cp_feat_rpc_ext_v2_pbuf.h"
+#include "eh_cp_feat_rpc_ext_v2_pbc_msg.h"
+#endif
 #include "eh_cp_feat_rpc_ext_v2_bitmasks.h"
+#include "eh_cp_feat_rpc_ext_v2_evt_data.h"
 //#include "eh_cp_ext_err_code_rpc.h"
 #include "eh_log.h"
 #include "eh_check.h"
@@ -44,11 +49,18 @@ extern "C" {
 /* Constants */
 #define BSSID_BYTES_SIZE       6
 
+/* CustomRpc event data passed to eh_cp_rpc_send_event(): the payload is
+ * borrowed and encoded before the call returns, so it is never copied. */
+typedef struct {
+	uint32_t msg_id;
+	const uint8_t *data;
+	size_t len;
+} eh_cp_custom_evt_t;
+
 /* MCU component internal state variables - WiFi related */
 
 /* MCU component internal state variables - System/OTA related */
 extern TimerHandle_t handle_heartbeat_task;
-extern uint32_t hb_num;
 
 
 extern esp_event_handler_instance_t instance_any_id;
@@ -56,17 +68,6 @@ extern esp_event_handler_instance_t instance_ip;
 //extern volatile uint8_t mcu_station_got_ip;
 
 
-#if EH_CP_FEAT_WIFI_EXT_ENT_READY
-/* WiFi Enterprise cert globals — owned by eh_cp_feat_wifi_ext_ent */
-extern unsigned char *g_ca_cert;
-extern int g_ca_cert_len;
-extern unsigned char *g_client_cert;
-extern int g_client_cert_len;
-extern unsigned char *g_private_key;
-extern int g_private_key_len;
-extern unsigned char *g_private_key_password;
-extern int g_private_key_passwd_len;
-#endif /* EH_CP_FEAT_WIFI_EXT_ENT_READY */
 
 
 /* Constants */
@@ -103,39 +104,10 @@ extern int g_private_key_passwd_len;
 
 /* Use standard network split structure from extension system */
 
-/* RPC helper macros from eh_cp_mcu/slave/main/slave_control.h */
-#define RPC_TEMPLATE(RspTyPe, RspStRuCt, ReqType, ReqStruct, InIt_FuN)          \
-  RspTyPe *resp_payload = NULL;                                                 \
-  ReqType *req_payload = NULL;                                                  \
-  if (!req || !resp || !req->ReqStruct) {                                       \
-    ESP_LOGE(TAG, "Invalid parameters");                                        \
-    return ESP_FAIL;                                                            \
-  }                                                                             \
-  req_payload = req->ReqStruct;                                                 \
-  resp_payload = (RspTyPe *)calloc(1, sizeof(RspTyPe));                         \
-  if (!resp_payload) {                                                          \
-      ESP_LOGE(TAG, "Failed to alloc mem for resp.%s\n",#RspStRuCt);            \
-      return ESP_ERR_NO_MEM;                                                    \
-  }                                                                             \
-  resp->RspStRuCt = resp_payload;                                               \
-  InIt_FuN(resp_payload);                                                       \
-  resp_payload->resp = SUCCESS;
-
-#define RPC_TEMPLATE_SIMPLE(RspTyPe, RspStRuCt, ReqType, ReqStruct, InIt_FuN)   \
-  RspTyPe *resp_payload = NULL;                                                 \
-  if (!req || !resp) {                                                          \
-    ESP_LOGE(TAG, "Invalid parameters");                                        \
-    return ESP_FAIL;                                                            \
-  }                                                                             \
-  resp_payload = (RspTyPe *)calloc(1, sizeof(RspTyPe));                         \
-  if (!resp_payload) {                                                          \
-      ESP_LOGE(TAG, "Failed to alloc mem for resp.%s\n",#RspStRuCt);            \
-      return ESP_ERR_NO_MEM;                                                    \
-  }                                                                             \
-  resp->RspStRuCt = resp_payload;                                               \
-  InIt_FuN(resp_payload);                                                       \
-  resp_payload->resp = SUCCESS;
-
+#if !EH_CP_RPC_CODEC_NANOPB
+/* protobuf-c handler helpers and prototypes */
+/* RPC helper macros from eh_cp_mcu/slave/main/slave_control.h.
+ * The dispatcher has set up both payloads before a handler runs. */
 #define RPC_RESP_ASSIGN_FIELD(PaRaM)                                            \
   resp_payload->PaRaM = PaRaM
 
@@ -278,45 +250,31 @@ static inline bool eh_cp_dup_str_bounded(ProtobufCBinaryData *dest,
       return ESP_OK;                                                             \
     }
 
-/* Protocomm callbacks for protobuf processing - these exist in eh_cp_feat_rpc_ext_v2_rpc_core.c */
-esp_err_t mcu_rpc_event_handler(uint32_t session_id, const uint8_t *inbuf, ssize_t inlen,
-    uint8_t **outbuf, ssize_t *outlen, void *priv_data);
-
-esp_err_t mcu_rpc_req_handler(uint32_t session_id, const uint8_t *inbuf, ssize_t inlen,
-    uint8_t **outbuf, ssize_t *outlen, void *priv_data);
-
-/* Internal functions - these exist in eh_cp_feat_rpc_ext_v2_rpc_dispatcher_*.c */
-esp_err_t eh_cp_feat_rpc_ext_v2_rpc_evt_dispatcher(Rpc *ntfy, void *priv_data, const uint8_t *inbuf, size_t inlen);
-esp_err_t eh_cp_feat_rpc_ext_v2_rpc_req_dispatcher(Rpc *req, Rpc *resp, void *priv_data);
 
 /* System RPC Request Handlers - these exist in eh_cp_feat_rpc_ext_v2_rpc_handler_req_system.c */
-esp_err_t req_ota_begin_handler(Rpc *req, Rpc *resp, void *priv_data);
-esp_err_t req_ota_write_handler(Rpc *req, Rpc *resp, void *priv_data);
-esp_err_t req_ota_end_handler(Rpc *req, Rpc *resp, void *priv_data);
-esp_err_t req_ota_activate_handler(Rpc *req, Rpc *resp, void *priv_data);
+esp_err_t req_ota_begin(Rpc *req, Rpc *resp, void *priv_data);
+esp_err_t req_ota_write(Rpc *req, Rpc *resp, void *priv_data);
+esp_err_t req_ota_end(Rpc *req, Rpc *resp, void *priv_data);
+esp_err_t req_ota_activate(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_config_heartbeat(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_get_coprocessor_fw_version(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_iface_mac_addr_set_get(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_iface_mac_addr_len_get(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_feature_control(Rpc *req, Rpc *resp, void *priv_data);
 #if EH_CP_FEAT_BT_READY
-esp_err_t req_feature_control_bt(RpcReqFeatureControl *req_payload,
-                                 RpcRespFeatureControl *resp_payload);
 #endif
 #if EH_CP_FEAT_BT_TX_POWER_READY
 esp_err_t req_bt_set_tx_power(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_bt_get_tx_power(Rpc *req, Rpc *resp, void *priv_data);
 #endif
 #if EH_CP_FEAT_OPENTHREAD_READY
-esp_err_t req_feature_control_openthread(RpcReqFeatureControl *req_payload,
-                                         RpcRespFeatureControl *resp_payload);
 #endif
 esp_err_t req_app_get_desc(Rpc *req, Rpc *resp, void *priv_data);
 #if EH_CP_FEAT_PEER_DATA_READY
-esp_err_t req_custom_rpc_handler(Rpc *req, Rpc *resp, void *priv_data);
+esp_err_t req_custom_rpc(Rpc *req, Rpc *resp, void *priv_data);
 #endif
 
-/* WiFi RPC Request Handlers - Core Functions (exist in eh_cp_feat_rpc_ext_v2_rpc_handler_req_wifi.c) */
+/* Wi-Fi request handlers */
 esp_err_t req_wifi_get_mac(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_wifi_set_mac(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_wifi_get_mode(Rpc *req, Rpc *resp, void *priv_data);
@@ -421,7 +379,7 @@ esp_err_t req_mem_monitor(Rpc *req, Rpc *resp, void *priv_data);
 /* GPIO Expander RPC Request Handlers */
 #if EH_CP_FEAT_GPIO_EXP_READY
 esp_err_t req_gpio_config(Rpc *req, Rpc *resp, void *priv_data);
-esp_err_t req_gpio_reset(Rpc *req, Rpc *resp, void *priv_data);
+esp_err_t req_gpio_reset_pin(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_gpio_set_level(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_gpio_get_level(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_gpio_set_direction(Rpc *req, Rpc *resp, void *priv_data);
@@ -457,8 +415,6 @@ esp_err_t req_phy_ble_tx(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_phy_ble_rx(Rpc *req, Rpc *resp, void *priv_data);
 esp_err_t req_phy_bt_tx_tone(Rpc *req, Rpc *resp, void *priv_data);
 #endif
-esp_err_t req_feature_control_rf_cert(RpcReqFeatureControl *req_payload,
-                                      RpcRespFeatureControl *resp_payload);
 #endif
 
 /* Conditional WiFi RPC Request Handlers */
@@ -503,13 +459,6 @@ esp_err_t req_wifi_sta_itwt_send_probe_req(Rpc *req, Rpc *resp, void *priv_data)
 esp_err_t req_wifi_sta_itwt_set_target_wake_time_offset(Rpc *req, Rpc *resp, void *priv_data);
 #endif
 
-#if EH_CP_FEAT_WIFI_READY
-esp_err_t eh_cp_feat_rpc_ext_v2_register_wifi_evt_handlers(void);
-esp_err_t eh_cp_feat_rpc_ext_v2_unregister_wifi_evt_handlers(void);
-#endif
-
-esp_err_t eh_cp_feat_rpc_ext_v2_register_system_evt_handlers(void);
-esp_err_t eh_cp_feat_rpc_ext_v2_unregister_system_evt_handlers(void);
 
 
 esp_err_t rpc_evt_Event_DhcpDnsStatus(Rpc *ntfy, const uint8_t *data, ssize_t len);
@@ -550,6 +499,16 @@ esp_err_t rpc_evt_wifi_dpp_fail(Rpc *ntfy,
 		const uint8_t *data, ssize_t len);
 
 #endif // EH_CP_FEAT_WIFI_EXT_DPP_READY
+
+#endif /* !EH_CP_RPC_CODEC_NANOPB */
+
+#if EH_CP_FEAT_WIFI_READY
+esp_err_t eh_cp_feat_rpc_ext_v2_register_wifi_evt_handlers(void);
+esp_err_t eh_cp_feat_rpc_ext_v2_unregister_wifi_evt_handlers(void);
+#endif
+
+esp_err_t eh_cp_feat_rpc_ext_v2_register_system_evt_handlers(void);
+esp_err_t eh_cp_feat_rpc_ext_v2_unregister_system_evt_handlers(void);
 
 /* Handlers for cross-extension events on the core bus.
  * Called from rpc_mcu init/deinit — NOT from the extension that posts them. */

@@ -99,19 +99,4 @@ esp_err_t eh_cp_feat_rpc_serial_write(uint8_t *data, ssize_t len)
 
     return ESP_OK;
 }
-
-esp_err_t eh_cp_feat_rpc_serial_rx(void *buf, uint16_t len, void *eb)
-{
-    (void)eb;
-
-    if (!buf || len == 0) {
-        ESP_LOGW(TAG, "serial_rx: empty buffer, drop");
-        return ESP_OK;
-    }
-
-    ESP_LOGD(TAG, "serial_rx: len=%u", len);
-    ESP_HEXLOGV("serial_rx", buf, len, 32);
-
-    return eh_cp_feat_rpc_process_req(buf, len);
-}
 #endif /* EH_CP_FEAT_RPC_READY */

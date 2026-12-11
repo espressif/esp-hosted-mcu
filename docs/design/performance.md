@@ -452,6 +452,26 @@ CONFIG_ESP_HOSTED_HOST_SDIO_RX_STAGING_SLOTS=1
 - Use external RAM for more headroom (PSRAM is supported).
 - Apply the [ESP-IDF internal-RAM optimization tricks](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/performance/ram-usage.html).
 
+### 3.1 Coprocessor image size
+
+`coprocessor/sdkconfig.defaults.min_flash` builds the smallest coprocessor image. Add it after the example's own defaults:
+
+```sh
+idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;<esp_hosted>/coprocessor/sdkconfig.defaults.min_flash" build
+```
+
+| profile | settings | `examples/wifi/sta/cp`, ESP32-C5, app binary |
+|---|---|---|
+| default | protobuf-c codec, -O2, INFO logs, asserts on | 1170704 B |
+| nanopb | `CONFIG_ESP_HOSTED_CP_RPC_CODEC_NANOPB=y` | 1075104 B (−8.2 %) |
+| min_flash | nanopb, `-Os`, WARN logs, silent asserts | 907296 B (−22.5 %) |
+
+Measured with ESP-IDF v6.2 development (bdc0746c657). Trade-offs:
+- nanopb: same wire format. It rejects requests with fields longer than the IDF field (the host call returns `ESP_ERR_NOT_SUPPORTED`), and it uses about 0.5 KB more heap per request.
+- `-Os`: slower code. RPC latency and throughput with `-Os` are not measured yet.
+- Silent asserts: a failed assert resets without file and line, so field logs are harder to read.
+- WARN logs: INFO lines, such as connection and RPC traces, are not printed.
+
 ---
 
 ## 4. Hardware guidelines

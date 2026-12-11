@@ -1,0 +1,9 @@
+# Smallest coprocessor image: nanopb RPC V2 codec, -Os, WARN logs, silent asserts.
+# Add it after the example's own defaults, for example:
+#   idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;<esp_hosted>/coprocessor/sdkconfig.defaults.min_flash" build
+# Sizes and trade-offs: docs/design/performance.md, "Coprocessor image size".
+CONFIG_ESP_HOSTED_CP_RPC_CODEC_NANOPB=y
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y
+CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y

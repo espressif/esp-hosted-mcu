@@ -4,8 +4,8 @@ stages:
   - release
 
 variables:
-  # Build needs the vendored protobuf-c submodule (msg_codec compiles it); the
-  # three submodules are small (none is esp-idf, which install.sh handles).
+  # Build needs the protobuf-c and nanopb submodules (msg_codec compiles them);
+  # the four submodules are small (none is esp-idf, which install.sh handles).
   # 'normal' (not recursive) — protobuf-c.c is in the repo itself, so we skip
   # protobuf-c's own nested test submodules.
   GIT_SUBMODULE_STRATEGY: normal
@@ -80,6 +80,55 @@ unit_eh_frame:
     - cmake -S tests/unit/eh_frame -B build_unit
     - cmake --build build_unit
     - ctest --test-dir build_unit --output-on-failure
+
+# Off-target ownership test of the CP protobuf-c message helper (host gcc, ASan).
+unit_eh_cp_pbc_msg:
+  stage: pre
+  image: espressif/idf:${IDF_VER}
+  tags: [build]
+  variables:
+    GIT_SUBMODULE_STRATEGY: normal
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH =~ /^release/'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+  script:
+    - cmake -S tests/unit/eh_cp_pbc_msg -B build_unit_pbc_msg
+    - cmake --build build_unit_pbc_msg
+    - ctest --test-dir build_unit_pbc_msg --output-on-failure
+
+# Off-target nanopb DPP URI event test: CP nanopb encode, protobuf-c decode (host gcc, ASan).
+unit_eh_cp_npb_evt:
+  stage: pre
+  image: espressif/idf:${IDF_VER}
+  tags: [build]
+  variables:
+    GIT_SUBMODULE_STRATEGY: normal
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH =~ /^release/'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+  script:
+    - cmake -S tests/unit/eh_cp_npb_evt -B build_unit_npb_evt
+    - cmake --build build_unit_npb_evt
+    - ctest --test-dir build_unit_npb_evt --output-on-failure
+
+# Off-target CP RPC registry test: range lookup, and RPC V1-style handlers that
+# return their own buffer, sent through the one output form (ASan + LeakSanitizer).
+unit_eh_cp_rpc_registry:
+  stage: pre
+  image: espressif/idf:${IDF_VER}
+  tags: [build]
+  variables:
+    GIT_SUBMODULE_STRATEGY: normal
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH =~ /^release/'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+  script:
+    - cmake -S tests/unit/eh_cp_rpc_registry -B build_unit_rpc_registry
+    - cmake --build build_unit_rpc_registry
+    - ctest --test-dir build_unit_rpc_registry --output-on-failure
 
 # Off-target BLE TX power map test: the CP symbol map compiled against every
 # chip's esp_power_level_t from the image's ESP-IDF (host cc, no IDF build).
@@ -325,6 +374,8 @@ build_cp_super_ext:
       - { IDF_IMAGE: "release-v6.0", TARGET: "esp32h2",  BUS: "" }   # BLE+OT, no wifi
       - { IDF_IMAGE: "v6.1.1",       TARGET: "esp32c5",  BUS: "" }
       - { IDF_IMAGE: "v5.5.1",       TARGET: "esp32c61", BUS: "" }
+      - { IDF_IMAGE: "release-v5.5", TARGET: "esp32c6",  BUS: "CONFIG_ESP_HOSTED_CP_RPC_LL_PROTOCOMM=y" }  # deprecated RPC path
+      - { IDF_IMAGE: "release-v5.5", TARGET: "esp32c6",  BUS: "CONFIG_ESP_HOSTED_CP_RPC_CODEC_NANOPB=y" }  # nanopb RPC V2 codec
   script:
     - if ! bash tools/ci/decide_build.sh cp; then echo ">>> cp not affected by this change — skipping"; exit 0; fi
     - eh_setup

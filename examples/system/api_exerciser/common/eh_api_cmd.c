@@ -30,8 +30,17 @@
 #if defined(CONFIG_ESP_HOSTED_HOST_FEAT_PHY_ANT)
 #include "eh_host_phy_ant.h"
 #endif
+#if defined(CONFIG_ESP_HOSTED_HOST_FEAT_MEM_MONITOR)
+#include "eh_host_mem_monitor.h"
+#endif
 #if defined(CONFIG_ESP_HOSTED_HOST_FEAT_WIFI_EXT_ITWT_READY)
 #include "eh_host_feat_wifi_ext_itwt.h"
+#endif
+#if defined(CONFIG_ESP_HOSTED_HOST_FEAT_WIFI_EXT_ENT_READY)
+#include "eh_host_wifi_ent.h"
+#endif
+#if defined(CONFIG_ESP_HOSTED_HOST_FEAT_WIFI_EXT_DPP_READY)
+#include "eh_host_wifi_dpp.h"
 #endif
 #if defined(CONFIG_ESP_HOSTED_HOST_FEAT_BT_TX_POWER_READY)
 #include "eh_host_bt.h"
@@ -125,6 +134,27 @@ static int cmd_sys_set_mac(int argc, char **argv)
         return 0;
     }
     eh_out_rc("sys_set_mac", eh_host_sys_set_mac(ifx, mac));
+    return 0;
+}
+
+/* sys_iface_mac get <esp_mac_type> | sys_iface_mac set <esp_mac_type> <mac>
+ * The CP keeps a set MAC in RAM (esp_iface_mac_addr_set); nothing goes to eFuse. */
+static int cmd_sys_iface_mac(int argc, char **argv)
+{
+    uint8_t mac[6] = { 0 };
+    bool set = argc > 1 && !strcmp(argv[1], "set");
+    if (argc < 3 || (set && (argc < 4 || parse_mac(argv[3], mac)))) {
+        eh_out("sys_iface_mac", -1, "err=USAGE");
+        return 0;
+    }
+    esp_mac_type_t type = (esp_mac_type_t)atoi(argv[2]);
+    esp_err_t e = set ? eh_host_iface_mac_addr_set(mac, sizeof(mac), type)
+                      : eh_host_iface_mac_addr_get(mac, sizeof(mac), type);
+    if (e != ESP_OK) { eh_out_rc("sys_iface_mac", e); return 0; }
+    char f[32];
+    snprintf(f, sizeof(f), "mac=%02x:%02x:%02x:%02x:%02x:%02x",
+             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    eh_out("sys_iface_mac", 0, f);
     return 0;
 }
 
@@ -619,6 +649,121 @@ static int cmd_wifi_sta_get_negotiated_phymode(int argc, char **argv)
     return 0;
 }
 
+/* ── Wi-Fi structs read back by the ext sweep ───────────────────────── */
+/* wifi_set_country_struct <cc> <schan> <nchan> <policy 0=auto|1=manual> */
+static int cmd_wifi_set_country_struct(int argc, char **argv)
+{
+    if (argc < 5 || strlen(argv[1]) != 2) { eh_out("wifi_set_country_struct", -1, "err=USAGE"); return 0; }
+    wifi_country_t c = { 0 };
+    memcpy(c.cc, argv[1], 2);
+    c.schan  = (uint8_t)atoi(argv[2]);
+    c.nchan  = (uint8_t)atoi(argv[3]);
+    c.policy = atoi(argv[4]) ? WIFI_COUNTRY_POLICY_MANUAL : WIFI_COUNTRY_POLICY_AUTO;
+    eh_out_rc("wifi_set_country_struct", eh_host_wifi_set_country(&c));
+    return 0;
+}
+static int cmd_wifi_get_country_struct(int argc, char **argv)
+{
+    wifi_country_t c = { 0 };
+    esp_err_t e = eh_host_wifi_get_country(&c);
+    if (e != ESP_OK) { eh_out_rc("wifi_get_country_struct", e); return 0; }
+    char f[64];
+    snprintf(f, sizeof(f), "cc=%c%c schan=%u nchan=%u policy=%d", c.cc[0], c.cc[1],
+             (unsigned int)c.schan, (unsigned int)c.nchan, (int)c.policy);
+    eh_out("wifi_get_country_struct", 0, f);
+    return 0;
+}
+/* wifi_set_scan_params <active_min_ms> <active_max_ms> <passive_ms> <home_dwell_ms> */
+static int cmd_wifi_set_scan_params(int argc, char **argv)
+{
+    if (argc < 5) { eh_out("wifi_set_scan_params", -1, "err=USAGE"); return 0; }
+    wifi_scan_default_params_t p = { 0 };
+    p.scan_time.active.min = (uint32_t)atoi(argv[1]);
+    p.scan_time.active.max = (uint32_t)atoi(argv[2]);
+    p.scan_time.passive    = (uint32_t)atoi(argv[3]);
+    p.home_chan_dwell_time = (uint8_t)atoi(argv[4]);
+    eh_out_rc("wifi_set_scan_params", eh_host_wifi_set_scan_parameters(&p));
+    return 0;
+}
+static int cmd_wifi_get_scan_params(int argc, char **argv)
+{
+    wifi_scan_default_params_t p = { 0 };
+    esp_err_t e = eh_host_wifi_get_scan_parameters(&p);
+    if (e != ESP_OK) { eh_out_rc("wifi_get_scan_params", e); return 0; }
+    char f[80];
+    snprintf(f, sizeof(f), "active=%u-%u passive=%u home_dwell=%u",
+             (unsigned int)p.scan_time.active.min, (unsigned int)p.scan_time.active.max,
+             (unsigned int)p.scan_time.passive, (unsigned int)p.home_chan_dwell_time);
+    eh_out("wifi_get_scan_params", 0, f);
+    return 0;
+}
+static int cmd_wifi_scan_get_ap_record(int argc, char **argv)
+{
+    wifi_ap_record_t r = { 0 };
+    esp_err_t e = eh_host_wifi_scan_get_ap_record(&r);
+    if (e != ESP_OK) { eh_out_rc("wifi_scan_get_ap_record", e); return 0; }
+    char f[64];
+    snprintf(f, sizeof(f), "ssid=%.32s rssi=%d ch=%u", (const char *)r.ssid, (int)r.rssi,
+             (unsigned int)r.primary);
+    eh_out("wifi_scan_get_ap_record", 0, f);
+    return 0;
+}
+#if EH_HOST_WIFI_DUALBAND_SUPPORT
+/* wifi_set_protocols <sta|ap> <ghz_2g bitmap> <ghz_5g bitmap> */
+static int cmd_wifi_set_protocols(int argc, char **argv)
+{
+    wifi_interface_t ifx;
+    if (argc < 4 || parse_iface(argv[1], &ifx)) { eh_out("wifi_set_protocols", -1, "err=USAGE"); return 0; }
+    wifi_protocols_t p = { .ghz_2g = (uint16_t)strtoul(argv[2], NULL, 0),
+                           .ghz_5g = (uint16_t)strtoul(argv[3], NULL, 0) };
+    eh_out_rc("wifi_set_protocols", eh_host_wifi_set_protocols(ifx, &p));
+    return 0;
+}
+static int cmd_wifi_get_protocols(int argc, char **argv)
+{
+    wifi_interface_t ifx;
+    if (argc < 2 || parse_iface(argv[1], &ifx)) { eh_out("wifi_get_protocols", -1, "err=USAGE"); return 0; }
+    wifi_protocols_t p = { 0 };
+    esp_err_t e = eh_host_wifi_get_protocols(ifx, &p);
+    if (e != ESP_OK) { eh_out_rc("wifi_get_protocols", e); return 0; }
+    char f[40];
+    snprintf(f, sizeof(f), "ghz_2g=0x%x ghz_5g=0x%x", (unsigned int)p.ghz_2g, (unsigned int)p.ghz_5g);
+    eh_out("wifi_get_protocols", 0, f);
+    return 0;
+}
+/* wifi_set_bandwidths <sta|ap> <ghz_2g bw> <ghz_5g bw> */
+static int cmd_wifi_set_bandwidths(int argc, char **argv)
+{
+    wifi_interface_t ifx;
+    if (argc < 4 || parse_iface(argv[1], &ifx)) { eh_out("wifi_set_bandwidths", -1, "err=USAGE"); return 0; }
+    wifi_bandwidths_t b = { .ghz_2g = (wifi_bandwidth_t)atoi(argv[2]),
+                            .ghz_5g = (wifi_bandwidth_t)atoi(argv[3]) };
+    eh_out_rc("wifi_set_bandwidths", eh_host_wifi_set_bandwidths(ifx, &b));
+    return 0;
+}
+static int cmd_wifi_get_bandwidths(int argc, char **argv)
+{
+    wifi_interface_t ifx;
+    if (argc < 2 || parse_iface(argv[1], &ifx)) { eh_out("wifi_get_bandwidths", -1, "err=USAGE"); return 0; }
+    wifi_bandwidths_t b = { 0 };
+    esp_err_t e = eh_host_wifi_get_bandwidths(ifx, &b);
+    if (e != ESP_OK) { eh_out_rc("wifi_get_bandwidths", e); return 0; }
+    char f[32];
+    snprintf(f, sizeof(f), "ghz_2g=%d ghz_5g=%d", (int)b.ghz_2g, (int)b.ghz_5g);
+    eh_out("wifi_get_bandwidths", 0, f);
+    return 0;
+}
+#endif
+/* wifi_sta_twt_config <post_wakeup_event 0|1> <keep_alive 0|1> */
+static int cmd_wifi_sta_twt_config(int argc, char **argv)
+{
+    if (argc < 3) { eh_out("wifi_sta_twt_config", -1, "err=USAGE"); return 0; }
+    wifi_twt_config_t c = { .post_wakeup_event = atoi(argv[1]) != 0,
+                            .twt_enable_keep_alive = atoi(argv[2]) != 0 };
+    eh_out_rc("wifi_sta_twt_config", eh_host_wifi_sta_twt_config(&c));
+    return 0;
+}
+
 /* ── gpio expander (CP GPIOs over RPC) ──────────────────────────────── */
 
 #endif /* FEAT_WIFI */
@@ -651,6 +796,153 @@ static int cmd_wifi_itwt_flow_status(int argc, char **argv)
     return 0;
 }
 #endif /* ITWT_READY */
+
+#if defined(CONFIG_ESP_HOSTED_HOST_FEAT_WIFI_EXT_ENT_READY)
+/* ── Wi-Fi Enterprise (EAP credentials on the CP supplicant) ────────── */
+/* An n-byte pattern stands in for a cert, key or PAC file: a console line
+ * cannot carry one, and the CP stores it without parsing until connect. */
+static unsigned char *eh_blob(size_t n)
+{
+    unsigned char *b = malloc(n ? n : 1);
+    for (size_t i = 0; b && i < n; i++) b[i] = (unsigned char)('A' + i % 26);
+    return b;
+}
+#define EH_ENT_STR(name, api) \
+static int cmd_wifi_ent_##name(int argc, char **argv) \
+{ \
+    if (argc < 2) { eh_out("wifi_ent_" #name, -1, "err=USAGE"); return 0; } \
+    eh_out_rc("wifi_ent_" #name, api((const unsigned char *)argv[1], (int)strlen(argv[1]))); \
+    return 0; \
+}
+/* The clear APIs return nothing: rc=0 only says the request was sent. */
+#define EH_ENT_CLEAR(name, api) \
+static int cmd_wifi_ent_##name(int argc, char **argv) \
+{ api(); eh_out("wifi_ent_" #name, 0, ""); return 0; }
+#define EH_ENT_BOOL(name, api) \
+static int cmd_wifi_ent_##name(int argc, char **argv) \
+{ \
+    if (argc < 2) { eh_out("wifi_ent_" #name, -1, "err=USAGE"); return 0; } \
+    eh_out_rc("wifi_ent_" #name, api(atoi(argv[1]) != 0)); \
+    return 0; \
+}
+EH_ENT_STR(set_identity, eh_host_wifi_ent_set_identity)
+EH_ENT_STR(set_username, eh_host_wifi_ent_set_username)
+EH_ENT_STR(set_password, eh_host_wifi_ent_set_password)
+EH_ENT_STR(set_new_password, eh_host_wifi_ent_set_new_password)
+EH_ENT_CLEAR(clear_identity, eh_host_wifi_ent_clear_identity)
+EH_ENT_CLEAR(clear_username, eh_host_wifi_ent_clear_username)
+EH_ENT_CLEAR(clear_password, eh_host_wifi_ent_clear_password)
+EH_ENT_CLEAR(clear_new_password, eh_host_wifi_ent_clear_new_password)
+EH_ENT_CLEAR(clear_ca_cert, eh_host_wifi_ent_clear_ca_cert)
+EH_ENT_CLEAR(clear_cert_key, eh_host_wifi_ent_clear_certificate_and_key)
+EH_ENT_BOOL(set_time_check, eh_host_wifi_ent_set_disable_time_check)
+EH_ENT_BOOL(set_suiteb, eh_host_wifi_ent_set_suiteb_192bit_certification)
+EH_ENT_BOOL(use_cert_bundle, eh_host_wifi_ent_use_default_cert_bundle)
+
+static int cmd_wifi_ent_enable(int argc, char **argv)
+{
+    bool on = argc < 2 || atoi(argv[1]) != 0;
+    eh_out_rc("wifi_ent_enable", on ? eh_host_wifi_ent_enterprise_enable()
+                                    : eh_host_wifi_ent_enterprise_disable());
+    return 0;
+}
+static int cmd_wifi_ent_get_time_check(int argc, char **argv)
+{
+    bool d = false;
+    esp_err_t e = eh_host_wifi_ent_get_disable_time_check(&d);
+    if (e == ESP_OK) eh_out("wifi_ent_get_time_check", (int)e, d ? "disable=1" : "disable=0");
+    else eh_out_rc("wifi_ent_get_time_check", e);
+    return 0;
+}
+static int cmd_wifi_ent_set_ttls_phase2(int argc, char **argv)
+{
+    if (argc < 2) { eh_out("wifi_ent_set_ttls_phase2", -1, "err=USAGE"); return 0; }
+    eh_out_rc("wifi_ent_set_ttls_phase2",
+              eh_host_wifi_ent_set_ttls_phase2_method((esp_eap_ttls_phase2_types)atoi(argv[1])));
+    return 0;
+}
+/* wifi_ent_set_ca_cert <bytes> | wifi_ent_set_pac_file <bytes> */
+static int eh_ent_blob(const char *cmd, int argc, char **argv,
+                       esp_err_t (*api)(const unsigned char *, int))
+{
+    if (argc < 2) { eh_out(cmd, -1, "err=USAGE"); return 0; }
+    size_t n = (size_t)strtoul(argv[1], NULL, 0);
+    unsigned char *b = eh_blob(n);
+    eh_out_rc(cmd, b ? api(b, (int)n) : ESP_ERR_NO_MEM);
+    free(b);
+    return 0;
+}
+static int cmd_wifi_ent_set_ca_cert(int argc, char **argv)
+{ return eh_ent_blob("wifi_ent_set_ca_cert", argc, argv, eh_host_wifi_ent_set_ca_cert); }
+static int cmd_wifi_ent_set_pac_file(int argc, char **argv)
+{ return eh_ent_blob("wifi_ent_set_pac_file", argc, argv, eh_host_wifi_ent_set_pac_file); }
+/* wifi_ent_set_cert_key <cert_bytes> <key_bytes> [key_password] */
+static int cmd_wifi_ent_set_cert_key(int argc, char **argv)
+{
+    if (argc < 3) { eh_out("wifi_ent_set_cert_key", -1, "err=USAGE"); return 0; }
+    size_t nc = (size_t)strtoul(argv[1], NULL, 0), nk = (size_t)strtoul(argv[2], NULL, 0);
+    const char *pw = argc > 3 ? argv[3] : NULL;
+    unsigned char *c = eh_blob(nc), *k = eh_blob(nk);
+    esp_err_t e = (c && k) ? eh_host_wifi_ent_set_certificate_and_key(c, (int)nc, k, (int)nk,
+                      (const unsigned char *)pw, pw ? (int)strlen(pw) : 0) : ESP_ERR_NO_MEM;
+    eh_out_rc("wifi_ent_set_cert_key", e);
+    free(c);
+    free(k);
+    return 0;
+}
+/* wifi_ent_set_fast_params <provisioning> <max_pac_list_len> <pac_format_binary 0|1> */
+static int cmd_wifi_ent_set_fast_params(int argc, char **argv)
+{
+    if (argc < 4) { eh_out("wifi_ent_set_fast_params", -1, "err=USAGE"); return 0; }
+    esp_eap_fast_config c = { .fast_provisioning = atoi(argv[1]),
+                              .fast_max_pac_list_len = atoi(argv[2]),
+                              .fast_pac_format_binary = atoi(argv[3]) != 0 };
+    eh_out_rc("wifi_ent_set_fast_params", eh_host_wifi_ent_set_fast_params(c));
+    return 0;
+}
+#if EH_HOST_GOT_EAP_SET_DOMAIN_NAME
+static int cmd_wifi_ent_set_domain_name(int argc, char **argv)
+{
+    if (argc < 2) { eh_out("wifi_ent_set_domain_name", -1, "err=USAGE"); return 0; }
+    eh_out_rc("wifi_ent_set_domain_name", eh_host_wifi_ent_set_domain_name(argv[1]));
+    return 0;
+}
+#endif
+#if EH_HOST_GOT_SET_EAP_METHODS_API
+static int cmd_wifi_ent_set_eap_methods(int argc, char **argv)
+{
+    if (argc < 2) { eh_out("wifi_ent_set_eap_methods", -1, "err=USAGE"); return 0; }
+    eh_out_rc("wifi_ent_set_eap_methods",
+              eh_host_wifi_ent_set_eap_methods((esp_eap_method_t)strtoul(argv[1], NULL, 0)));
+    return 0;
+}
+#endif
+#endif /* ENT_READY */
+
+#if defined(CONFIG_ESP_HOSTED_HOST_FEAT_WIFI_EXT_DPP_READY)
+/* ── Wi-Fi DPP (QR bootstrap on the CP supplicant; the URI arrives as
+ * WIFI_EVENT_DPP_URI_READY, printed by the app's event handler) ─────── */
+static int cmd_wifi_dpp_init(int argc, char **argv)
+{ eh_out_rc("wifi_dpp_init", eh_host_wifi_dpp_init(NULL)); return 0; }
+static int cmd_wifi_dpp_deinit(int argc, char **argv)
+{ eh_out_rc("wifi_dpp_deinit", eh_host_wifi_dpp_deinit()); return 0; }
+/* wifi_dpp_bootstrap <chan_list> [info|-] [private key: hex of its DER form] */
+static int cmd_wifi_dpp_bootstrap(int argc, char **argv)
+{
+    if (argc < 2) { eh_out("wifi_dpp_bootstrap", -1, "err=USAGE"); return 0; }
+    const char *info = argc > 2 && strcmp(argv[2], "-") ? argv[2] : NULL;
+    const char *key = argc > 3 ? argv[3] : NULL;
+    eh_out_rc("wifi_dpp_bootstrap", eh_host_wifi_dpp_bootstrap_gen(argv[1], DPP_BOOTSTRAP_QR_CODE,
+              key, info));
+    return 0;
+}
+static int cmd_wifi_dpp_listen(int argc, char **argv)
+{
+    bool on = argc < 2 || atoi(argv[1]) != 0;
+    eh_out_rc("wifi_dpp_listen", on ? eh_host_wifi_dpp_start_listen() : eh_host_wifi_dpp_stop_listen());
+    return 0;
+}
+#endif /* DPP_READY */
 
 
 #if defined(CONFIG_ESP_HOSTED_HOST_FEAT_GPIO_EXP)
@@ -711,7 +1003,42 @@ static int cmd_gpio_set_pull_mode(int argc, char **argv)
     return 0;
 }
 
+/* gpio_config <pin> <mode> <pull_up 0|1> <pull_down 0|1> (mode: EH_HOST_CP_GPIO_MODE_*) */
+static int cmd_gpio_config(int argc, char **argv)
+{
+    if (argc < 5) { eh_out("gpio_config", -1, "err=USAGE"); return 0; }
+    eh_host_cp_gpio_config_t c = {
+        .pin_bit_mask = 1ULL << strtoul(argv[1], NULL, 0),
+        .mode         = (uint32_t)strtoul(argv[2], NULL, 0),
+        .pull_up_en   = (uint32_t)atoi(argv[3]),
+        .pull_down_en = (uint32_t)atoi(argv[4]),
+    };
+    eh_out_rc("gpio_config", eh_host_cp_gpio_config(&c));
+    return 0;
+}
 #endif /* FEAT_GPIO_EXP */
+
+#if defined(CONFIG_ESP_HOSTED_HOST_FEAT_MEM_MONITOR)
+/* sys_mem_monitor <0 no_change|1 disable|2 enable> [interval_sec] [report_always 0|1]
+ * Prints the CP heap the response carries, so a non-zero total proves the CP ran it. */
+static int cmd_sys_mem_monitor(int argc, char **argv)
+{
+    if (argc < 2) { eh_out("sys_mem_monitor", -1, "err=USAGE"); return 0; }
+    eh_host_config_mem_monitor_t c = {
+        .config        = (eh_host_mem_monitor_config_t)atoi(argv[1]),
+        .interval_sec  = argc > 2 ? (uint32_t)atoi(argv[2]) : 10,
+        .report_always = argc > 3 && atoi(argv[3]) != 0,
+    };
+    eh_host_curr_mem_info_t m = { 0 };
+    esp_err_t e = eh_host_set_mem_monitor(&c, &m);
+    if (e != ESP_OK) { eh_out_rc("sys_mem_monitor", e); return 0; }
+    char f[64];
+    snprintf(f, sizeof(f), "config=%d interval=%u total=%u", (int)m.config,
+             (unsigned int)m.interval_sec, (unsigned int)m.curr_total_heap_size);
+    eh_out("sys_mem_monitor", 0, f);
+    return 0;
+}
+#endif /* FEAT_MEM_MONITOR */
 
 /* ── PHY antenna selection ──────────────────────────────────────────── */
 
@@ -1040,6 +1367,7 @@ static const eh_api_entry_t s_cmds[] = {
     { "sys_fw_version",         cmd_sys_fw_version,          "get CP firmware version" },
     { "sys_get_mac",            cmd_sys_get_mac,             "sys_get_mac <sta|ap>" },
     { "sys_set_mac",            cmd_sys_set_mac,             "sys_set_mac <sta|ap> <aa:bb:cc:dd:ee:ff>" },
+    { "sys_iface_mac",          cmd_sys_iface_mac,           "sys_iface_mac get <type> | sys_iface_mac set <type> <aa:bb:cc:dd:ee:ff>" },
     { "sys_app_desc",           cmd_sys_app_desc,            "sys_app_desc — CP app descriptor (proj/ver)" },
 #if defined(CONFIG_ESP_HOSTED_HOST_FEAT_WIFI)
     { "wifi_init",              cmd_wifi_init,               "wifi_init (defaults)" },
@@ -1054,6 +1382,18 @@ static const eh_api_entry_t s_cmds[] = {
     { "wifi_get_max_tx_power",  cmd_wifi_get_max_tx_power,   "wifi_get_max_tx_power" },
     { "wifi_set_country",       cmd_wifi_set_country,        "wifi_set_country <cc> <ieee80211d 0|1>" },
     { "wifi_get_country",       cmd_wifi_get_country,        "wifi_get_country" },
+    { "wifi_set_country_struct", cmd_wifi_set_country_struct, "wifi_set_country_struct <cc> <schan> <nchan> <policy 0|1>" },
+    { "wifi_get_country_struct", cmd_wifi_get_country_struct, "wifi_get_country_struct" },
+    { "wifi_set_scan_params",   cmd_wifi_set_scan_params,    "wifi_set_scan_params <active_min> <active_max> <passive> <home_dwell>" },
+    { "wifi_get_scan_params",   cmd_wifi_get_scan_params,    "wifi_get_scan_params" },
+    { "wifi_scan_get_ap_record", cmd_wifi_scan_get_ap_record, "wifi_scan_get_ap_record" },
+    { "wifi_sta_twt_config",    cmd_wifi_sta_twt_config,     "wifi_sta_twt_config <post_wakeup_event 0|1> <keep_alive 0|1>" },
+#if EH_HOST_WIFI_DUALBAND_SUPPORT
+    { "wifi_set_protocols",     cmd_wifi_set_protocols,      "wifi_set_protocols <sta|ap> <ghz_2g> <ghz_5g>" },
+    { "wifi_get_protocols",     cmd_wifi_get_protocols,      "wifi_get_protocols <sta|ap>" },
+    { "wifi_set_bandwidths",    cmd_wifi_set_bandwidths,     "wifi_set_bandwidths <sta|ap> <ghz_2g> <ghz_5g>" },
+    { "wifi_get_bandwidths",    cmd_wifi_get_bandwidths,     "wifi_get_bandwidths <sta|ap>" },
+#endif
     { "wifi_set_channel",       cmd_wifi_set_channel,        "wifi_set_channel <primary> [second]" },
     { "wifi_get_channel",       cmd_wifi_get_channel,        "wifi_get_channel" },
     { "wifi_set_protocol",      cmd_wifi_set_protocol,       "wifi_set_protocol <sta|ap> <bitmap>" },
@@ -1104,12 +1444,50 @@ static const eh_api_entry_t s_cmds[] = {
     { "wifi_itwt_offset",       cmd_wifi_itwt_offset,        "wifi_itwt_offset [offset_us]" },
     { "wifi_itwt_flow_status",  cmd_wifi_itwt_flow_status,   "wifi_itwt_flow_status" },
 #endif
+#if defined(CONFIG_ESP_HOSTED_HOST_FEAT_WIFI_EXT_ENT_READY)
+    { "wifi_ent_enable",        cmd_wifi_ent_enable,         "wifi_ent_enable [0|1] (0 = disable)" },
+    { "wifi_ent_set_identity",  cmd_wifi_ent_set_identity,   "wifi_ent_set_identity <identity>" },
+    { "wifi_ent_clear_identity", cmd_wifi_ent_clear_identity, "wifi_ent_clear_identity" },
+    { "wifi_ent_set_username",  cmd_wifi_ent_set_username,   "wifi_ent_set_username <username>" },
+    { "wifi_ent_clear_username", cmd_wifi_ent_clear_username, "wifi_ent_clear_username" },
+    { "wifi_ent_set_password",  cmd_wifi_ent_set_password,   "wifi_ent_set_password <password>" },
+    { "wifi_ent_clear_password", cmd_wifi_ent_clear_password, "wifi_ent_clear_password" },
+    { "wifi_ent_set_new_password", cmd_wifi_ent_set_new_password, "wifi_ent_set_new_password <password>" },
+    { "wifi_ent_clear_new_password", cmd_wifi_ent_clear_new_password, "wifi_ent_clear_new_password" },
+    { "wifi_ent_set_ca_cert",   cmd_wifi_ent_set_ca_cert,    "wifi_ent_set_ca_cert <bytes>" },
+    { "wifi_ent_clear_ca_cert", cmd_wifi_ent_clear_ca_cert,  "wifi_ent_clear_ca_cert" },
+    { "wifi_ent_set_cert_key",  cmd_wifi_ent_set_cert_key,   "wifi_ent_set_cert_key <cert_bytes> <key_bytes> [key_password]" },
+    { "wifi_ent_clear_cert_key", cmd_wifi_ent_clear_cert_key, "wifi_ent_clear_cert_key" },
+    { "wifi_ent_set_time_check", cmd_wifi_ent_set_time_check, "wifi_ent_set_time_check <disable 0|1>" },
+    { "wifi_ent_get_time_check", cmd_wifi_ent_get_time_check, "wifi_ent_get_time_check" },
+    { "wifi_ent_set_ttls_phase2", cmd_wifi_ent_set_ttls_phase2, "wifi_ent_set_ttls_phase2 <0..4>" },
+    { "wifi_ent_set_suiteb",    cmd_wifi_ent_set_suiteb,     "wifi_ent_set_suiteb <0|1>" },
+    { "wifi_ent_set_pac_file",  cmd_wifi_ent_set_pac_file,   "wifi_ent_set_pac_file <bytes>" },
+    { "wifi_ent_set_fast_params", cmd_wifi_ent_set_fast_params, "wifi_ent_set_fast_params <provisioning> <max_pac_list_len> <binary 0|1>" },
+    { "wifi_ent_use_cert_bundle", cmd_wifi_ent_use_cert_bundle, "wifi_ent_use_cert_bundle <0|1>" },
+#if EH_HOST_GOT_EAP_SET_DOMAIN_NAME
+    { "wifi_ent_set_domain_name", cmd_wifi_ent_set_domain_name, "wifi_ent_set_domain_name <name>" },
+#endif
+#if EH_HOST_GOT_SET_EAP_METHODS_API
+    { "wifi_ent_set_eap_methods", cmd_wifi_ent_set_eap_methods, "wifi_ent_set_eap_methods <mask>" },
+#endif
+#endif
+#if defined(CONFIG_ESP_HOSTED_HOST_FEAT_MEM_MONITOR)
+    { "sys_mem_monitor",        cmd_sys_mem_monitor,         "sys_mem_monitor <0|1|2> [interval_sec] [report_always 0|1]" },
+#endif
+#if defined(CONFIG_ESP_HOSTED_HOST_FEAT_WIFI_EXT_DPP_READY)
+    { "wifi_dpp_init",          cmd_wifi_dpp_init,           "wifi_dpp_init" },
+    { "wifi_dpp_deinit",        cmd_wifi_dpp_deinit,         "wifi_dpp_deinit" },
+    { "wifi_dpp_bootstrap",     cmd_wifi_dpp_bootstrap,      "wifi_dpp_bootstrap <chan_list> [info|-] [key_der_hex]" },
+    { "wifi_dpp_listen",        cmd_wifi_dpp_listen,         "wifi_dpp_listen [0|1] (0 = stop)" },
+#endif
 #if defined(CONFIG_ESP_HOSTED_HOST_FEAT_GPIO_EXP)
     { "gpio_init",              cmd_gpio_init,               "gpio_init" },
     { "gpio_set_level",         cmd_gpio_set_level,          "gpio_set_level <pin> <0|1>" },
     { "gpio_get_level",         cmd_gpio_get_level,          "gpio_get_level <pin>" },
     { "gpio_set_direction",     cmd_gpio_set_direction,      "gpio_set_direction <pin> <mode>" },
     { "gpio_reset_pin",         cmd_gpio_reset_pin,          "gpio_reset_pin <pin>" },
+    { "gpio_config",            cmd_gpio_config,             "gpio_config <pin> <mode> <pull_up 0|1> <pull_down 0|1>" },
     { "gpio_input_enable",      cmd_gpio_input_enable,       "gpio_input_enable <pin>" },
     { "gpio_set_pull_mode",     cmd_gpio_set_pull_mode,      "gpio_set_pull_mode <pin> <0=down|1=up>" },
 #endif

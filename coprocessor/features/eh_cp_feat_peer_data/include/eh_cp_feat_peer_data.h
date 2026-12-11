@@ -39,11 +39,18 @@ esp_err_t eh_cp_feat_peer_data_deinit(void);
  * eh_cp_feat_peer_data_register_send_fn() during its init.
  * Returns ESP_ERR_INVALID_STATE if no send function is registered.
  *
+ * The function copies the data before it returns. You can free or reuse
+ * data_to_send when the function returns.
+ *
+ * ESP_OK means that the message is in the send queue. It does not mean
+ * that the host received the message. If the queue stays full for 200 ms,
+ * the function drops the message and returns ESP_FAIL.
+ *
  * @param msg_id_to_send    Message ID to send (any uint32_t except 0xFFFFFFFF)
  * @param data_to_send      Data buffer to send
  * @param data_len_to_send  Length of data
  *
- * @return ESP_OK on success, ESP_ERR_* on failure
+ * @return ESP_OK when the message is queued, ESP_ERR_* on failure
  */
 esp_err_t eh_cp_feat_peer_data_send(uint32_t msg_id_to_send,
         const uint8_t *data_to_send, size_t data_len_to_send);

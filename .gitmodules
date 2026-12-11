@@ -7,3 +7,6 @@
 [submodule "port/idf_components/esp_wifi_remote/esp_wifi_remote"]
 	path = port/idf_components/esp_wifi_remote/esp_wifi_remote
 	url = https://github.com/espressif/esp-wifi-remote
+[submodule "common/serializers/third_party/msg_codec/nanopb"]
+	path = common/serializers/third_party/msg_codec/nanopb
+	url = https://github.com/nanopb/nanopb.git

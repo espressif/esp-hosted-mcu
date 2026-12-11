@@ -1,0 +1,74 @@
+# nanopb options for rpc_v2.proto (CP RPC V2 nanopb codec).
+# package: npb_ prefix on every name, so no clash with the protobuf-c names.
+# max_size / max_count: static arrays sized to the IDF structs.
+# Other bytes stay callbacks: events encode them from the source buffer.
+# FT_POINTER: count or length known only at run time (records, EAP certs
+# and keys, DPP strings); decode allocates exactly what arrives.
+# Rpc anonymous_oneof: payload members are direct Rpc members.
+* package:"npb"
+npb.wifi_ap_record.ssid max_size:33
+npb.wifi_ap_record.bssid max_size:6
+npb.wifi_country.cc max_size:3
+npb.wifi_scan_config.ssid max_size:33
+npb.wifi_scan_config.bssid max_size:6
+npb.Rpc_Resp_WifiScanGetApRecords.ap_records type:FT_POINTER
+npb.Rpc anonymous_oneof:true
+npb.wifi_event_sta_connected.ssid max_size:32
+npb.wifi_event_sta_connected.bssid max_size:6
+npb.wifi_event_sta_disconnected.ssid max_size:32
+npb.wifi_event_sta_disconnected.bssid max_size:6
+npb.Rpc_Event_AP_StaConnected.mac max_size:6
+npb.Rpc_Event_AP_StaDisconnected.mac max_size:6
+npb.Rpc_Event_DhcpDnsStatus.dhcp_ip max_size:64
+npb.Rpc_Event_DhcpDnsStatus.dhcp_nm max_size:64
+npb.Rpc_Event_DhcpDnsStatus.dhcp_gw max_size:64
+npb.Rpc_Event_DhcpDnsStatus.dns_ip max_size:64
+npb.Rpc_Event_StaItwtSuspend.actual_suspend_time_ms max_count:8
+npb.wifi_sta_config.ssid max_size:32
+npb.wifi_sta_config.password max_size:64
+npb.wifi_sta_config.bssid max_size:6
+npb.Rpc_Req_SetMacAddress.mac max_size:6
+npb.Rpc_Resp_GetMacAddress.mac max_size:6
+npb.Rpc_Req_WifiApGetStaAid.mac max_size:6
+npb.Rpc_Req_WifiSetCountryCode.country max_size:3
+npb.Rpc_Resp_WifiGetCountryCode.country max_size:3
+npb.wifi_sta_config.sae_h2e_identifier max_size:32
+npb.wifi_ap_config.ssid max_size:32
+npb.wifi_ap_config.password max_size:64
+npb.wifi_sta_list.sta type:FT_POINTER
+npb.wifi_sta_info.mac max_size:6
+npb.Rpc_Req_EapSetIdentity.identity type:FT_POINTER
+npb.Rpc_Req_EapSetUsername.username type:FT_POINTER
+npb.Rpc_Req_EapSetPassword.password type:FT_POINTER
+npb.Rpc_Req_EapSetNewPassword.new_password type:FT_POINTER
+npb.Rpc_Req_EapSetCaCert.ca_cert type:FT_POINTER
+npb.Rpc_Req_EapSetCertificateAndKey.client_cert type:FT_POINTER
+npb.Rpc_Req_EapSetCertificateAndKey.private_key type:FT_POINTER
+npb.Rpc_Req_EapSetCertificateAndKey.private_key_password type:FT_POINTER
+npb.Rpc_Req_EapSetPacFile.pac_file type:FT_POINTER
+npb.Rpc_Req_EapSetDomainName.domain_name type:FT_POINTER
+npb.Rpc_Req_SuppDppBootstrapGen.chan_list type:FT_POINTER
+npb.Rpc_Req_SuppDppBootstrapGen.key type:FT_POINTER
+npb.Rpc_Req_SuppDppBootstrapGen.info type:FT_POINTER
+npb.Rpc_Req_OTAWrite.ota_data type:FT_POINTER
+npb.Rpc_Resp_GetCoprocessorFwVersion.idf_target max_size:32
+npb.Rpc_Req_IfaceMacAddrSetGet.mac type:FT_POINTER
+npb.Rpc_Resp_IfaceMacAddrSetGet.mac max_size:8
+npb.Rpc_Req_SetContext.data type:FT_POINTER
+npb.Rpc_Resp_SetContext.data max_size:16
+npb.Rpc_Req_CustomRpc.data type:FT_POINTER
+npb.Rpc_Resp_GetDhcpDnsStatus.dhcp_ip max_size:64
+npb.Rpc_Resp_GetDhcpDnsStatus.dhcp_nm max_size:64
+npb.Rpc_Resp_GetDhcpDnsStatus.dhcp_gw max_size:64
+npb.Rpc_Resp_GetDhcpDnsStatus.dns_ip max_size:64
+npb.Rpc_Req_SetDhcpDnsStatus.dhcp_ip type:FT_POINTER
+npb.Rpc_Req_SetDhcpDnsStatus.dhcp_nm type:FT_POINTER
+npb.Rpc_Req_SetDhcpDnsStatus.dhcp_gw type:FT_POINTER
+npb.Rpc_Req_SetDhcpDnsStatus.dns_ip type:FT_POINTER
+npb.esp_app_desc.version max_size:32
+npb.esp_app_desc.project_name max_size:32
+npb.esp_app_desc.time max_size:16
+npb.esp_app_desc.date max_size:16
+npb.esp_app_desc.idf_ver max_size:32
+npb.esp_app_desc.app_elf_sha256 max_size:32
+npb.wifi_ant_gpio_config.gpio_cfgs max_count:5

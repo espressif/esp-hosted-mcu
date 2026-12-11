@@ -16,8 +16,7 @@ target_include_directories(eh_proto_v1
         "include"
 )
 
-target_link_libraries(eh_proto_v1
-    PUBLIC
-        eh_common
-        msg_codec
-)
+target_link_libraries(eh_proto_v1 PUBLIC eh_common)
+if(CONFIG_ESP_HOSTED_CP_FOR_LINUX)
+    target_link_libraries(eh_proto_v1 PUBLIC msg_codec)
+endif()

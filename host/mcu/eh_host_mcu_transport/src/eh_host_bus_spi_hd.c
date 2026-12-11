@@ -810,7 +810,10 @@ int eh_host_bus_tx(interface_buffer_handle_t *bh)
 
     /* Fresh DMA buf per call — DMA-aliasing hazard forbids reuse. */
     uint8_t *tx_buf = eh_host_port_dma_alloc(len);
-    if (!tx_buf) return -1;
+    if (!tx_buf) {
+        if (bh->free_buf_handle) bh->free_buf_handle(bh->priv_buffer_handle);
+        return -1;
+    }
     memcpy(tx_buf, buf, len);
     eh_host_port_mutex_lock(s_bus_lock);
     int rc = -1;

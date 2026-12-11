@@ -56,6 +56,22 @@ endchoice
 comment "RPC V1 = legacy wire — pairs ONLY with pre-3.0 Linux hosts"
 	depends on ESP_HOSTED_CP_RPC_V1
 
+choice ESP_HOSTED_CP_RPC_LL
+	prompt "RPC low-level path"
+	depends on ESP_HOSTED_CP_FEAT_RPC_READY
+	default ESP_HOSTED_CP_RPC_LL_CORE
+	help
+		Same wire format and API in both. Core uses less heap and code;
+		protocomm is the previous path, kept for comparison.
+
+	config ESP_HOSTED_CP_RPC_LL_CORE
+		bool "Core (TLV + msg_id dispatch on one task)"
+		depends on !ESP_HOSTED_LEGACY_ADD_ENDPOINT_API
+
+	config ESP_HOSTED_CP_RPC_LL_PROTOCOMM
+		bool "IDF protocomm + pserial task (deprecated)"
+endchoice
+
 config ESP_HOSTED_CP_FEAT_RPC_AUTO_INIT
 	bool "Auto-initialise RPC at boot"
 	default y if ESP_HOSTED_CP_FEAT_RPC_READY && ESP_HOSTED_CP_AUTO_FEAT_INIT

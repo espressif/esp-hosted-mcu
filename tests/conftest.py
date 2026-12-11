@@ -135,6 +135,11 @@ def pytest_addoption(parser):
         "--sanity", action="store_true", default=False,
         help="run only the @sanity set (eh.py's default when the run names nothing).")
     parser.addoption(
+        "--cp-overlay", action="append", default=[], metavar="CONFIG_X=y",
+        help="sdkconfig line added to every CP build of the run, after the test's own "
+             "cp_overlay (repeatable), e.g. CONFIG_ESP_HOSTED_CP_RPC_CODEC_NANOPB=y. It is "
+             "part of the build cache key, so the CP is rebuilt with a fresh sdkconfig.")
+    parser.addoption(
         "--manual", action="store_true", default=False,
         help="also run @pytest.mark.manual tests (otherwise only when the run names "
              "their file or node id).")
@@ -382,7 +387,7 @@ def bench_caps(substrate):
 
 
 @pytest.fixture
-def bench(substrate, lab_tmp, worker_id):
+def bench(substrate, lab_tmp, worker_id, pytestconfig):
     """The one bench factory the shared corpus calls — substrate-agnostic.
 
         b = bench('system/api_exerciser', 'mcu_host', transport)
@@ -407,6 +412,7 @@ def bench(substrate, lab_tmp, worker_id):
         target = EmuTarget()
 
     made = []
+    run_cp_ovl = tuple(pytestconfig.getoption("--cp-overlay"))
 
     def _make(example, host_role="mcu_host", transport="sdio", timeout="60s",
               wake=False, overlay=None, cp_overlay=None, cp_ota_overlay=None,
@@ -423,7 +429,7 @@ def bench(substrate, lab_tmp, worker_id):
         b = target.make(
             BenchSpec(example=example, host_role=host_role, transport=transport,
                       cp_role=cp_role, wake=wake, timeout=timeout, extra_ovl=tuple(overlay or ()),
-                      cp_extra_ovl=tuple(cp_overlay or ()),
+                      cp_extra_ovl=tuple(cp_overlay or ()) + run_cp_ovl,
                       cp_inject=cp_inject, host_inject=host_inject,
                       cp_ota_ovl=tuple(cp_ota_overlay or ()),
                       hostfwd=tuple(hostfwd), cp_app_to_host=cp_app_to_host),

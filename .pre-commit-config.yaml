@@ -1,3 +1,4 @@
+exclude: ^common/serializers/third_party/msg_codec/nanopb/
 repos:
   - repo: local
     hooks:

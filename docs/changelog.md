@@ -1,7 +1,6 @@
 # Unreleased
 
 - cp: Wi-Fi getters send 0 when ESP-IDF returns `ESP_OK` without setting the value. Before, the co-processor sent an uninitialised value. For example, `esp_wifi_sta_get_aid()` on a station that is not connected returned `ESP_OK` and a random AID, and `esp_wifi_get_protocols()` / `esp_wifi_get_bandwidths()` on a 2.4 GHz-only chip returned a random 5 GHz value
-- host/cp: Wi-Fi DPP: the host sends the bootstrap channel list, info and key with a terminating NUL, as 2.x hosts do. The co-processor accepts each string with or without the NUL. Before, `esp_supp_dpp_bootstrap_gen()` with an info string or a key ended in `WIFI_EVENT_DPP_FAILED`
 - host/cp: Wi-Fi DPP: the host sends the bootstrap channel list and info with a terminating NUL, as 2.x hosts do. The host also sends the key with its NUL. 2.x hosts send the key as a fixed 32 bytes. An empty key or info string counts as absent: the host does not send it, and the co-processor ignores it. The co-processor accepts each string with or without the NUL. Before, `esp_supp_dpp_bootstrap_gen()` with an info string or a key ended in `WIFI_EVENT_DPP_FAILED`
 - host/cp: Wi-Fi Enterprise: `esp_eap_client_set_domain_name()` and `esp_eap_client_set_eap_methods()` reach the co-processor. Before, the host did not send them and returned `ESP_FAIL`. The host sends the domain name with its terminating NUL, as 2.x hosts do, and the co-processor accepts it with or without the NUL
 - host/sdio: fixed maximum SDIO Clock to 40 MHz for ESP32, ESP32-P4/S3/S31

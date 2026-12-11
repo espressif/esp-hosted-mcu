@@ -31,7 +31,7 @@ EXAMPLES = [
     ("system/hosted_events",        r"got INIT event from co-processor",   45),
     ("mem_monitor",                 r"Co-processor Mem Info",              45),
     ("system/mcu_transport_config", r"ESP-Hosted initialized successfully", 45),
-    ("peer_data_transfer",          r"Test Summary",                       60),
+    ("peer_data_transfer",          r"Data validation:\s+✅ ALL PASSED",  60),
     # Feature examples: assert each BUILDS + BOOTS to its init line on the emu.
     ("ext_coex",                    r"External Coexistence configuration completed", 60),
     ("ota/coprocessor_ota",         r"ESP-Hosted initialized successfully",          60),
