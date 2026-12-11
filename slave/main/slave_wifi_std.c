@@ -1676,7 +1676,7 @@ esp_err_t req_wifi_ap_get_sta_aid(Rpc *req, Rpc *resp, void *priv_data)
 			rpc__resp__wifi_ap_get_sta_aid__init);
 
 	uint8_t mac[6];
-	uint16_t aid;
+	uint16_t aid = 0;
 
 	RPC_REQ_COPY_BYTES(mac, req_payload->mac, sizeof(mac));
 	ESP_LOGI(TAG, "mac: " MACSTR, MAC2STR(mac));
@@ -1693,7 +1693,7 @@ esp_err_t req_wifi_sta_get_rssi(Rpc *req, Rpc *resp, void *priv_data)
 			RpcReqWifiStaGetRssi, req_wifi_sta_get_rssi,
 			rpc__resp__wifi_sta_get_rssi__init);
 
-	int rssi;
+	int rssi = 0;
 	RPC_RET_FAIL_IF(esp_wifi_sta_get_rssi(&rssi));
 
 	resp_payload->rssi = rssi;
@@ -1707,7 +1707,7 @@ esp_err_t req_wifi_sta_get_aid(Rpc *req, Rpc *resp, void *priv_data)
 			RpcReqWifiStaGetAid, req_wifi_sta_get_aid,
 			rpc__resp__wifi_sta_get_aid__init);
 
-	uint16_t aid;
+	uint16_t aid = 0;
 	RPC_RET_FAIL_IF(esp_wifi_sta_get_aid(&aid));
 
 	resp_payload->aid = aid;
@@ -1721,7 +1721,7 @@ esp_err_t req_wifi_sta_get_negotiated_phymode(Rpc *req, Rpc *resp, void *priv_da
 			RpcReqWifiStaGetNegotiatedPhymode, req_wifi_sta_get_netogitated_phymode,
 			rpc__resp__wifi_sta_get_negotiated_phymode__init);
 
-	wifi_phy_mode_t phymode;
+	wifi_phy_mode_t phymode = 0;
 	RPC_RET_FAIL_IF(esp_wifi_sta_get_negotiated_phymode(&phymode));
 
 	resp_payload->phymode = phymode;
@@ -1763,7 +1763,7 @@ esp_err_t req_wifi_get_protocols(Rpc *req, Rpc *resp, void *priv_data)
 	ifx = req_payload->ifx;
 	resp_payload->ifx = ifx;
 
-	wifi_protocols_t protocols;
+	wifi_protocols_t protocols = { 0 };   /* a 2.4 GHz-only chip leaves ghz_5g as is */
 
 	RPC_RET_FAIL_IF(esp_wifi_get_protocols(ifx, &protocols));
 
@@ -1810,7 +1810,7 @@ esp_err_t req_wifi_get_bandwidths(Rpc *req, Rpc *resp, void *priv_data)
 	ifx = req_payload->ifx;
 	resp_payload->ifx = ifx;
 
-	wifi_bandwidths_t bw;
+	wifi_bandwidths_t bw = { 0 };   /* a 2.4 GHz-only chip leaves ghz_5g as is */
 
 	RPC_RET_FAIL_IF(esp_wifi_get_bandwidths(ifx, &bw));
 
@@ -1844,7 +1844,7 @@ esp_err_t req_wifi_get_band(Rpc *req, Rpc *resp, void *priv_data)
 			RpcReqWifiGetBand, req_wifi_get_band,
 			rpc__resp__wifi_get_band__init);
 
-	wifi_band_t band;
+	wifi_band_t band = 0;
 	RPC_RET_FAIL_IF(esp_wifi_get_band(&band));
 
 	resp_payload->band = band;
@@ -1876,7 +1876,7 @@ esp_err_t req_wifi_get_band_mode(Rpc *req, Rpc *resp, void *priv_data)
 			RpcReqWifiGetBandMode, req_wifi_get_bandmode,
 			rpc__resp__wifi_get_band_mode__init);
 
-	wifi_band_mode_t band_mode;
+	wifi_band_mode_t band_mode = 0;
 	RPC_RET_FAIL_IF(esp_wifi_get_band_mode(&band_mode));
 
 	resp_payload->bandmode = band_mode;
@@ -1908,7 +1908,7 @@ esp_err_t req_wifi_get_inactive_time(Rpc *req, Rpc *resp, void *priv_data)
 			rpc__resp__wifi_get_inactive_time__init);
 
 	wifi_interface_t ifx = req_payload->ifx;
-	uint16_t sec;
+	uint16_t sec = 0;
 
 	RPC_RET_FAIL_IF(esp_wifi_get_inactive_time(ifx, &sec));
 
@@ -2073,7 +2073,7 @@ esp_err_t req_wifi_sta_itwt_get_flow_id_status(Rpc *req, Rpc *resp, void *priv_d
 			RpcReqWifiStaItwtGetFlowIdStatus, req_wifi_sta_itwt_get_flow_id_status,
 			rpc__resp__wifi_sta_itwt_get_flow_id_status__init);
 
-	int flow_id_bitmap;
+	int flow_id_bitmap = 0;
 
 	RPC_RET_FAIL_IF(esp_wifi_sta_itwt_get_flow_id_status(&flow_id_bitmap));
 
