@@ -109,6 +109,19 @@ SDIO transport, 4-bit, 40 MHz, 2.4 GHz network, over the air:
 | iPerf, TCP | Test PC to P4 | 30 |
 | iPerf, UDP | Test PC to P4 | 49 |
 
+UART transport on the ESP32-P4 Function EV board with the on-board C6, 2.4 GHz network, over the air. The UART uses the SDIO D0 and D1 lines: set `CONFIG_ESP_HOSTED_P4_DEV_BOARD_FUNC_BOARD=y` on both sides.
+
+| Transport | Raw P4 to C6 | Raw C6 to P4 | TCP P4 to Test PC | UDP P4 to Test PC | TCP Test PC to P4 | UDP Test PC to P4 |
+|---|--:|--:|--:|--:|--:|--:|
+| UART, 4 Mbaud | 3.2 | 3.1 | 2.6 | 3.1 | 2.9 | 3.1 |
+| UART, 5 Mbaud | 4.0 | 3.9 | 3.1 | 3.9 | 3.5 | 3.8 |
+| UART, 8 Mbaud | 6.3 | 6.2 | 4.8 | 6.2 | 5.5 | 6.1 |
+| UART, 10 Mbaud | 7.9 | 7.7 | 6.4 | 7.7 | 6.5 | 7.5 |
+| UART, 16 Mbaud | 12.7 | 12.3 | 9.5 | 12.3 | 9.6 | 11.8 |
+
+- ESP-IDF master (7461c076fe), 120 s per direction. No raw frames were lost, with the IDLE1 task watchdog check on.
+- Above 5 Mbaud is outside the SoC specification; it was tested on this board only.
+
 ### 1.2 ESP32-C5 as co-processor
 
 ```ini
@@ -374,7 +387,7 @@ Use the Wi-Fi and TCP/IP settings of [1.3](#13-esp32-c61-as-co-processor). ESP32
 | UART, 16 Mbaud | 12.6 | 12.4 | 12.1 | 12.3 | 10.7 | 11.1 |
 
 - The SPI-FD TCP values were measured with `CONFIG_LWIP_TCPIP_CORE_LOCKING_INPUT=n`.
-- UART: no raw frames were lost. Above 5 Mbaud is outside the SoC specification; it was tested on this board only. For the raw runs at 5 Mbaud and higher, `CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n` on the host: the raw TP TX task starves IDLE1, and the task watchdog print stalls UART TX.
+- UART: no raw frames were lost. Above 5 Mbaud is outside the SoC specification; it was tested on this board only. For the raw runs at 5 Mbaud and higher, `CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n` on the host: the raw TP TX task starves IDLE1, and the task watchdog print stalls UART TX. The likely cause is the ESP-IDF UART busy-wait in [2.4](#24-uart-lowest-performance).
 - UART UDP offered load was about 0.8 × baud.
 
 ---
@@ -416,6 +429,7 @@ CONFIG_ESP_HOSTED_SPI_CLK_FREQ=40
 ### 2.4 UART (lowest performance)
 
 - **Baud rate:** up to 5 Mbaud, the ESP32-P4 and ESP32-C5 maximum. Kconfig accepts up to 8 Mbaud, which is outside the SoC specification. Higher rates lose frames: see [UART timing budget](uart.md#timing-budget). Use 921600 for jumper wires.
+- **ESP-IDF:** v5.4.4, v5.5.2 to v5.5.5 and v6.0.1 to v6.1.1 busy-wait in `uart_write_bytes()` when the TX ring buffer is full ([esp-idf#19203](https://github.com/espressif/esp-idf/issues/19203)). The sending task starves lower-priority tasks and can trip the task watchdog. ESP-IDF master has the fix ([2fae42b0f2d](https://github.com/espressif/esp-idf/commit/2fae42b0f2d)).
 - **ISR placement:** the co-processor UART ISR must be in IRAM (`CONFIG_UART_ISR_IN_IRAM`). The UART transport selects it.
 - **Best for:** low-throughput applications and debugging.
 - **Measured values:** see [ESP32-C5 as co-processor](#12-esp32-c5-as-co-processor).
