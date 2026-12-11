@@ -21,6 +21,7 @@ so a bad reading explains itself instead of looking like a mystery.
   EH_TP_PROTO               tcp | udp                  (default tcp)
   EH_TP_UDP_BW              udp offered load, Mbits/sec (uart default: just above 0.8 x baud)
   EH_TP_SETTLE              seconds to idle before reading the logs (default 0)
+  EH_TP_SECS                iperf seconds per sample  (default 10)
 
 UDP is read at the receiver only: the peer server for TX, the board server
 for RX (the board prints binary megabits; converted to 10^6).
@@ -39,7 +40,7 @@ from infra import wifi_diag
 
 EX = 'power_save/host+cp/network_split__host_deep_sleep_cp_light_sleep'
 FAIL_PATTERNS = FATAL_PATTERNS + ['bring-up timed out']
-IPERF_SECS = 10
+IPERF_SECS = int(os.environ.get('EH_TP_SECS', '10'))
 # UART faults. Credit keeps the CP RX ring from overflowing, so any one is a
 # defect. The RX tasks do not log; these lines come from other tasks.
 UART_ERR = re.compile(r'uart transmit error|incoming data too big')
@@ -116,7 +117,10 @@ def test_tcp_throughput(bench, transport, request):
     # Power save OFF: this is a throughput measurement, not a power measurement.
     host.write('ps none\n')
     eh_test_expect(host, r'ps none: ESP_OK', timeout=15)
-    time.sleep(1)
+    # `sta` stores the credentials, so a board flashed before joins at boot and a
+    # second `sta` to the same AP brings no new address. Start unassociated.
+    host.write('disconnect\n')
+    time.sleep(2)
 
     # Force a REAL band-mode transition before associating. esp_wifi syncs the
     # rate-control band only when set_band_mode actually changes value, so
