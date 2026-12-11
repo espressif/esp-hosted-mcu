@@ -14,10 +14,10 @@
 static const char *TAG = "ehcp_rpc_npb";
 
 /* A list row's id is the oneof tag of its payload member. */
-#define EH_RPC_REQ(grp, id, member, fn, need) \
-	_Static_assert(npb_RpcId_Req_##id == npb_Rpc_req_##member##_tag, #id);
-#define EH_RPC_EVT(grp, id, member, fn) \
-	_Static_assert(npb_RpcId_Event_##id == npb_Rpc_event_##member##_tag, #id);
+#define EH_RPC_REQ(group, id, payload_member, handler, need_payload) \
+	_Static_assert(npb_RpcId_Req_##id == npb_Rpc_req_##payload_member##_tag, #id);
+#define EH_RPC_EVT(group, id, payload_member, handler) \
+	_Static_assert(npb_RpcId_Event_##id == npb_Rpc_event_##payload_member##_tag, #id);
 #include "eh_cp_rpc_v2_list.h"
 #undef EH_RPC_REQ
 #undef EH_RPC_EVT
@@ -28,9 +28,9 @@ _Static_assert(npb_RpcId_Req_Base == EH_RPC_V2_REQ_BASE && npb_RpcId_Req_Max == 
 
 /* Handler of each request id; NULL when the id is not built in. */
 static const eh_cp_npb_req_fn_t s_req_fn[EH_RPC_V2_REQ_MAX - EH_RPC_V2_REQ_BASE] = {
-#define EH_RPC_REQ(grp, id, member, fn, need) \
-	EH_RPC_IF(grp, [npb_RpcId_Req_##id - EH_RPC_V2_REQ_BASE] = eh_cp_npb_req_##fn,)
-#define EH_RPC_EVT(grp, id, member, fn)
+#define EH_RPC_REQ(group, id, payload_member, handler, need_payload) \
+	EH_RPC_IF(group, [npb_RpcId_Req_##id - EH_RPC_V2_REQ_BASE] = eh_cp_npb_req_##handler,)
+#define EH_RPC_EVT(group, id, payload_member, handler)
 #include "eh_cp_rpc_v2_list.h"
 #undef EH_RPC_REQ
 #undef EH_RPC_EVT
@@ -38,9 +38,9 @@ static const eh_cp_npb_req_fn_t s_req_fn[EH_RPC_V2_REQ_MAX - EH_RPC_V2_REQ_BASE]
 
 /* true: the request is rejected without its payload member. */
 static const bool s_req_need_payload[EH_RPC_V2_REQ_MAX - EH_RPC_V2_REQ_BASE] = {
-#define EH_RPC_REQ(grp, id, member, fn, need) \
-	EH_RPC_IF(grp, [npb_RpcId_Req_##id - EH_RPC_V2_REQ_BASE] = need,)
-#define EH_RPC_EVT(grp, id, member, fn)
+#define EH_RPC_REQ(group, id, payload_member, handler, need_payload) \
+	EH_RPC_IF(group, [npb_RpcId_Req_##id - EH_RPC_V2_REQ_BASE] = need_payload,)
+#define EH_RPC_EVT(group, id, payload_member, handler)
 #include "eh_cp_rpc_v2_list.h"
 #undef EH_RPC_REQ
 #undef EH_RPC_EVT
@@ -48,9 +48,9 @@ static const bool s_req_need_payload[EH_RPC_V2_REQ_MAX - EH_RPC_V2_REQ_BASE] = {
 
 /* Handler of each event id; NULL when the id is not built in. */
 static const eh_cp_npb_evt_fn_t s_evt_routes[EH_RPC_V2_EVT_MAX - EH_RPC_V2_EVT_BASE] = {
-#define EH_RPC_REQ(grp, id, member, fn, need)
-#define EH_RPC_EVT(grp, id, member, fn) \
-	EH_RPC_IF(grp, [npb_RpcId_Event_##id - EH_RPC_V2_EVT_BASE] = eh_cp_npb_evt_##fn,)
+#define EH_RPC_REQ(group, id, payload_member, handler, need_payload)
+#define EH_RPC_EVT(group, id, payload_member, handler) \
+	EH_RPC_IF(group, [npb_RpcId_Event_##id - EH_RPC_V2_EVT_BASE] = eh_cp_npb_evt_##handler,)
 #include "eh_cp_rpc_v2_list.h"
 #undef EH_RPC_REQ
 #undef EH_RPC_EVT

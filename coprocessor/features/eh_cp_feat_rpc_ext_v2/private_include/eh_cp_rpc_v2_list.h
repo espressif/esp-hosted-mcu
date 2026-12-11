@@ -5,10 +5,11 @@
  */
 
 /* Every CP RPC V2 request and event, one line each:
- *   EH_RPC_REQ(group, id, payload member, handler, 1 = rejected without payload)
- *   EH_RPC_EVT(group, id, payload member, handler)
- * The request flag is 1 when the request message has fields. It stays 0 for
- * requests without fields: 2.x hosts send most of them with no payload.
+ *   EH_RPC_REQ(group, id, payload_member, handler, need_payload)
+ *   EH_RPC_EVT(group, id, payload_member, handler)
+ * need_payload is 1 when the request message has fields: the request is
+ * rejected without its payload. It is 0 for requests without fields: 2.x
+ * hosts send most of them with no payload.
  * A codec defines both macros, then includes this file (no include guard). */
 
 EH_RPC_REQ(ALWAYS,            SetContext,                         set_context, set_context, 1)

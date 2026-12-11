@@ -221,13 +221,13 @@ static void check_resp_payload(uint32_t req_id)
 
 static void test_payloads_every_row(void)
 {
-#define EH_RPC_REQ(grp, id, member, fn, need) \
+#define EH_RPC_REQ(group, id, payload_member, handler, need_payload) \
     CHECK(RPC_ID__Req_##id - RPC_ID__Req_Base + RPC_ID__Resp_Base == RPC_ID__Resp_##id); \
-    check_field(RPC_ID__Req_##id, sizeof(*((Rpc *)0)->req_##member)); \
+    check_field(RPC_ID__Req_##id, sizeof(*((Rpc *)0)->req_##payload_member)); \
     check_field(RPC_ID__Resp_##id, 0); \
     check_resp_payload(RPC_ID__Req_##id);
-#define EH_RPC_EVT(grp, id, member, fn) \
-    check_field(RPC_ID__Event_##id, sizeof(*((Rpc *)0)->event_##member));
+#define EH_RPC_EVT(group, id, payload_member, handler) \
+    check_field(RPC_ID__Event_##id, sizeof(*((Rpc *)0)->event_##payload_member));
 #include "eh_cp_rpc_v2_list.h"
 #undef EH_RPC_REQ
 #undef EH_RPC_EVT

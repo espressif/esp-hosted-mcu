@@ -167,9 +167,9 @@ esp_err_t eh_cp_rpc_v2_evt_prep(void *ctx, uint32_t event_id, const void *data,
 #endif
 
 /* EH_RPC_IF(group, x) is x when the group is on, else nothing. */
-#define EH_RPC_IF(grp, ...)     EH_RPC_IF_(EH_RPC_ON_##grp, __VA_ARGS__)
-#define EH_RPC_IF_(on, ...)     EH_RPC_IF__(on, __VA_ARGS__)
-#define EH_RPC_IF__(on, ...)    EH_RPC_IF_##on(__VA_ARGS__)
+#define EH_RPC_IF(group, ...)          EH_RPC_IF_(EH_RPC_ON_##group, __VA_ARGS__)
+#define EH_RPC_IF_(group_on, ...)      EH_RPC_IF__(group_on, __VA_ARGS__)
+#define EH_RPC_IF__(group_on, ...)     EH_RPC_IF_##group_on(__VA_ARGS__)
 #define EH_RPC_IF_1(...)        __VA_ARGS__
 #define EH_RPC_IF_0(...)
 
