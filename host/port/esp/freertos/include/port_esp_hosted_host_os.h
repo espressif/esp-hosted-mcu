@@ -49,7 +49,6 @@ typedef enum {
 #define semaphore_handle_t                           SemaphoreHandle_t
 #define mutex_handle_t                               SemaphoreHandle_t
 
-#define spinlock_handle_t                            portMUX_TYPE
 #define gpio_port_handle_t                           (void*)
 
 #define FAST_RAM_ATTR                                IRAM_ATTR

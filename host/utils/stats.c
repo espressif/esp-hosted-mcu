@@ -119,7 +119,7 @@ static void raw_tp_tx_task(void const* pvParameters)
 
 #if !DISABLE_MEMPOOL
 	buf_mp_g = mempool_create(STATS_BUFFER_SIZE);
-#ifdef H_USE_MEMPOOL
+#if H_USE_MEMPOOL
 	assert(buf_mp_g);
 #endif
 #endif // !DISABLE_MEMPOOL

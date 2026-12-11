@@ -64,14 +64,6 @@ typedef struct {
 /* 33 */  void*  (*_h_timer_start)(const char *name, int duration_ms, int type, void (*timeout_handler)(void *), void *arg);
 /* 34 */  uint64_t (*_h_get_time_ms)(void);  /* Get current time in milliseconds */
 
-          /* Mempool */
-#ifdef H_USE_MEMPOOL
-/* 34 */  void*   (*_h_create_lock_mempool)(void);
-/* 35 */  void   (*_h_lock_mempool)(void *lock_handle);
-/* 36 */  void   (*_h_unlock_mempool)(void *lock_handle);
-/* 37 */  void   (*_h_destroy_lock_mempool)(void *lock_handle);
-#endif
-
           /* GPIO */
 /* 37 */ int (*_h_config_gpio)(void* gpio_port, uint32_t gpio_num, uint32_t mode);
 /* 38 */ int (*_h_config_gpio_as_interrupt)(void* gpio_port, uint32_t gpio_num, uint32_t intr_type, void (*gpio_isr_handler)(void* arg), void *arg);
