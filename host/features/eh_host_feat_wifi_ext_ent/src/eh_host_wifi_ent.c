@@ -155,13 +155,14 @@ esp_err_t eh_host_wifi_ent_set_pac_file(const unsigned char *pac_file, int pac_f
 }
 
 #if EH_HOST_GOT_EAP_SET_DOMAIN_NAME
-/* IDF passes domain_name as a NUL-terminated C string; on the wire it
- * still rides as a length+bytes blob, so we forward strlen() bytes. */
+/* domain_name goes on the wire with its NUL, as 2.x hosts send it: deployed
+ * CPs pass the bytes to IDF as a C string. */
 esp_err_t eh_host_wifi_ent_set_domain_name(const char *domain_name)
 {
     if (!domain_name) return ESP_ERR_INVALID_ARG;
-    size_t n = strlen(domain_name);
-    if (n == 0 || n > (size_t)INT_MAX) return ESP_FAIL;
+    if (domain_name[0] == '\0') return ESP_FAIL;
+    size_t n = strlen(domain_name) + 1;
+    if (n > (size_t)INT_MAX) return ESP_FAIL;
     eh_rpc_ctrl_cmd_t *req = eh_rpc_ctrl_cmd_alloc();
     if (!req) return ESP_FAIL;
     if (eh_rpc_blob_take(&req->u.eap_blob,

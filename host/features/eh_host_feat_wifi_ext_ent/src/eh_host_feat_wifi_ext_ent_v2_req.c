@@ -3,6 +3,10 @@
  * Bodies moved verbatim from central pack.c. */
 
 #include "rpc_ext_v2_pack_priv.h"
+#include "eh_host_port_wifi.h"  /* EH_HOST_GOT_* gates of the composers below */
+#if !defined(EH_HOST_GOT_EAP_SET_DOMAIN_NAME) || !defined(EH_HOST_GOT_SET_EAP_METHODS_API)
+#error "eh_host_port_wifi.h defines the EH_HOST_GOT_* gates used below"
+#endif
 
 #if EH_HOST_FEAT_WIFI_EXT_ENT_READY
 
