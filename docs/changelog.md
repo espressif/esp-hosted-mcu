@@ -1,6 +1,7 @@
 # Unreleased
 
 - cp: Wi-Fi getters send 0 when ESP-IDF returns `ESP_OK` without setting the value. Before, the co-processor sent an uninitialised value. For example, `esp_wifi_sta_get_aid()` on a station that is not connected returned `ESP_OK` and a random AID, and `esp_wifi_get_protocols()` / `esp_wifi_get_bandwidths()` on a 2.4 GHz-only chip returned a random 5 GHz value
+- host/cp: Wi-Fi DPP: the host sends the bootstrap channel list, info and key with a terminating NUL, as 2.x hosts do. The co-processor accepts each string with or without the NUL. Before, `esp_supp_dpp_bootstrap_gen()` with an info string or a key ended in `WIFI_EVENT_DPP_FAILED`
 - host/sdio: fixed maximum SDIO Clock to 40 MHz for ESP32, ESP32-P4/S3/S31
 - host/sdio: link up 220 ms sooner (ESP32-P4 + ESP32-C5: 304 to 84 ms). Card init retries every 10 ms for up to 2 s, with no wait after success; the RX tasks check rx-ready every 10 ms, not 100 ms
 - host: `esp_hosted_get_coprocessor_app_desc()` asks the co-processor for its app descriptor again, as in 2.x. Before, 3.x returned only the ESP-Hosted version in `version` and left the other fields empty. If the co-processor answers with an error, the call returns that error, for example `ESP_ERR_NOT_SUPPORTED` when the co-processor has no handler

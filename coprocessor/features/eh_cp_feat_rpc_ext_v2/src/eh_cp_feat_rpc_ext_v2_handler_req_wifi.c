@@ -2323,42 +2323,50 @@ esp_err_t req_supp_dpp_deinit(Rpc *req, Rpc *resp, void *priv_data)
 	return ESP_OK;
 }
 
+/* Each string arrives as bytes, with or without its NUL depending on the host
+ * version. IDF reads them as C strings: copy and terminate. */
+static char *dpp_cstr(const ProtobufCBinaryData *b, bool *nomem)
+{
+	char *s;
+
+	if (!b->len) {
+		return NULL;
+	}
+	s = calloc(1, b->len + 1);
+	if (!s) {
+		*nomem = true;
+		return NULL;
+	}
+	memcpy(s, b->data, b->len);
+	return s;
+}
+
 esp_err_t req_supp_dpp_bootstrap_gen(Rpc *req, Rpc *resp, void *priv_data)
 {
 	RPC_TEMPLATE(RpcRespSuppDppBootstrapGen, resp_supp_dpp_bootstrap_gen,
 			RpcReqSuppDppBootstrapGen, req_supp_dpp_bootstrap_gen,
 			rpc__resp__supp_dpp_bootstrap_gen__init);
 
-	char *chan_list = NULL;
-	size_t chan_list_len = 0;
-	esp_supp_dpp_bootstrap_t type;
-	const char *key = NULL;
-	const char *info = NULL;
+	bool nomem = false;
+	char *chan_list = dpp_cstr(&req_payload->chan_list, &nomem);
+	char *key = dpp_cstr(&req_payload->key, &nomem);
+	char *info = dpp_cstr(&req_payload->info, &nomem);
+	int ret;
 
-	// allocate memory to hold the incoming channel list
-	// and convert it to a proper NULL terminated C-string
-	chan_list_len = req_payload->chan_list.len + 1;
-	chan_list = calloc(chan_list_len, sizeof(char));
-	if (!chan_list) {
+	if (nomem) {
+		free(chan_list);
+		free(key);
+		free(info);
 		return ESP_ERR_NO_MEM;
 	}
-	memcpy(chan_list, req_payload->chan_list.data, req_payload->chan_list.len);
-	type = req_payload->type;
-	if (req_payload->key.len) {
-		key = (const char *)req_payload->key.data;
-	}
-	if (req_payload->info.len) {
-		info = (const char *)req_payload->info.data;
-	}
-
-	// don't use RPC_RET_FAIL_IF as we need to free chan_list
-	int ret = esp_supp_dpp_bootstrap_gen(chan_list, type, key, info);
+	ret = esp_supp_dpp_bootstrap_gen(chan_list ? chan_list : "", req_payload->type, key, info);
 	if (ret) {
 		resp_payload->resp = ret;
 		ESP_LOGE(TAG, "%s:%u failed [%d]", __func__,__LINE__, ret);
 	}
-
-	mem_free(chan_list);
+	free(chan_list);
+	free(key);
+	free(info);
 	return ESP_OK;
 }
 

@@ -69,15 +69,16 @@ esp_err_t eh_host_wifi_dpp_bootstrap_gen(const char *chan_list,
                                    const char *key,
                                    const char *info)
 {
-    /* chan_list is required; key and info are optional. Wire format
-     * carries each as a length+bytes blob; we copy the C-string body
-     * (excluding NUL) onto the wire to match upstream framing. */
+    /* chan_list is required; key and info are optional. Each goes on the wire
+     * with its NUL, as 2.x hosts send it: deployed CPs pass the bytes to IDF as
+     * a C string. IDF reads the key as a string too, so it goes the same way
+     * (2.x sends 32 fixed key bytes). */
     if (!chan_list) return ESP_ERR_INVALID_ARG;
-    size_t chan_len = strlen(chan_list);
-    if (chan_len == 0) return ESP_FAIL;
+    if (chan_list[0] == '\0') return ESP_FAIL;
+    size_t chan_len = strlen(chan_list) + 1;
 
-    size_t key_len  = (key  ? strlen(key)  : 0);
-    size_t info_len = (info ? strlen(info) : 0);
+    size_t key_len  = (key  ? strlen(key)  + 1 : 0);
+    size_t info_len = (info ? strlen(info) + 1 : 0);
 
     eh_rpc_ctrl_cmd_t *req = eh_rpc_ctrl_cmd_alloc();
     if (!req) return ESP_FAIL;
