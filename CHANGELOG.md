@@ -1,5 +1,6 @@
 # Unreleased - release/v2.x Branch
 
+- slave: Wi-Fi getters send 0 when ESP-IDF returns `ESP_OK` without setting the value. Before, the slave sent an uninitialised value. For example, `esp_wifi_sta_get_aid()` on a station that is not connected returned `ESP_OK` and a random AID, and `esp_wifi_get_protocols()` / `esp_wifi_get_bandwidths()` on a 2.4 GHz-only chip returned a random 5 GHz value
 - host: remove the unused mempool lock hooks from the OS abstraction layer
 - sdmmc host: added information output to show the actual SDMMC Host clock frequency in use, fixed max SDMMC clock to 40 MHz for ESP32-P4
 - slave: fix -Werror=stringop-overread when copying or inspecting Wi-Fi SSID and password fields by replacing unbounded strlen with strnlen (and %s with %.*s) to honor ESP-IDF's nonstring attribute.
