@@ -2324,12 +2324,13 @@ esp_err_t req_supp_dpp_deinit(Rpc *req, Rpc *resp, void *priv_data)
 }
 
 /* Each string arrives as bytes, with or without its NUL depending on the host
- * version. IDF reads them as C strings: copy and terminate. */
+ * version. IDF reads them as C strings: copy and terminate. An empty string
+ * counts as absent: IDF fails on an empty key. */
 static char *dpp_cstr(const ProtobufCBinaryData *b, bool *nomem)
 {
 	char *s;
 
-	if (!b->len) {
+	if (!b->len || b->data[0] == '\0') {
 		return NULL;
 	}
 	s = calloc(1, b->len + 1);
