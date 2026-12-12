@@ -5,6 +5,14 @@
 - host/cp: Wi-Fi Enterprise: `esp_eap_client_set_domain_name()` and `esp_eap_client_set_eap_methods()` reach the co-processor. Before, the host did not send them and returned `ESP_FAIL`. The host sends the domain name with its terminating NUL, as 2.x hosts do, and the co-processor accepts it with or without the NUL
 - host/sdio: fixed maximum SDIO Clock to 40 MHz for ESP32, ESP32-P4/S3/S31
 - host/sdio: link up 220 ms sooner (ESP32-P4 + ESP32-C5: 304 to 84 ms). Card init retries every 10 ms for up to 2 s, with no wait after success; the RX tasks check rx-ready every 10 ms, not 100 ms
+- host/sdio (ESP32-P4): six optional RX/TX settings under **SDIO Configuration**, all off by default: worker core placement, internal RAM for the staging slots, one copy of Wi-Fi RX payloads, TCP ACK batching in SW_AGGR, chained RX reads and a late NEW_PACKET clear. See [SDIO Design](design/sdio.md#esp32-p4-host-rx-options)
+
+- host/sdio: an RX frame whose header gives an offset or length past the bytes actually read is dropped. Before, the header was read before the NULL check, and the copy could read past the staging slot
+- host/sdio: an RX frame the queue refuses is freed instead of leaked
+- host/sdio: with more than two staging slots, the wake-ups of the drain task are counted instead of folded into one, and on ESP32-P4 the count of filled slots, shared by tasks on both cores, is atomic
+- host/sdio: the Wi-Fi RX payload copy prefers PSRAM when there is PSRAM. With a large TCP window, the copies the network stack still holds used up internal RAM, and `bus_rx: payload copy alloc failed` dropped frames
+- host/sdio: the `stream-rx drop` log line printed a value it was never given
+
 - host: `esp_hosted_get_coprocessor_app_desc()` asks the co-processor for its app descriptor again, as in 2.x. Before, 3.x returned only the ESP-Hosted version in `version` and left the other fields empty. If the co-processor answers with an error, the call returns that error, for example `ESP_ERR_NOT_SUPPORTED` when the co-processor has no handler
 - cp: the app descriptor always includes the ELF SHA-256, so the host can identify the co-processor image. `CONFIG_ESP_HOSTED_ALLOW_FULL_APP_DESC` (from 2.x) is back and adds the other fields
 
