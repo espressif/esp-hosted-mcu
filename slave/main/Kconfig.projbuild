@@ -1517,8 +1517,8 @@ endif
 			comment "⚠️  BT controller conflicts with external coex on this chip. Disable BT_CONTROLLER_ENABLED or use a chip with SOC_EXTERNAL_COEX_ADVANCE."
 		endif
 
-		if ESP_HOSTED_COPROCESSOR_BT_ENABLED && !SOC_EXTERNAL_COEX_ADVANCE
-			comment "⚠️  Hosted BT (controller on co-processor) conflicts with external coex on this chip. Disable ESP_HOSTED_COPROCESSOR_BT_ENABLED or use a chip with SOC_EXTERNAL_COEX_ADVANCE."
+		if ESP_HOSTED_CP_BT && !SOC_EXTERNAL_COEX_ADVANCE
+			comment "⚠️  Hosted BT (controller on co-processor) conflicts with external coex on this chip. Disable ESP_HOSTED_CP_BT or use a chip with SOC_EXTERNAL_COEX_ADVANCE."
 		endif
 
 		if IDF_TARGET_ESP32
