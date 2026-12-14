@@ -17,6 +17,7 @@
 #
 # Use "%u" or "%d" with a cast. Print a 64-bit value as two 32-bit halves.
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -25,7 +26,7 @@ REPO = Path(__file__).resolve().parent.parent
 ROOTS = ("coprocessor", "common", "host", "examples")
 # Skipped: build output, third-party components, and the Linux roles — those
 # build against glibc or the kernel, never newlib-nano.
-SKIP = ("build", "managed_components", "linux", "linux_802_3_host", "nanopb")
+SKIP = {"build", "managed_components", "linux", "linux_802_3_host", "nanopb"}
 
 # %<flags><width>.<prec><modifier><conv>, plus the PRI*64 macro spellings.
 FORBIDDEN = re.compile(
@@ -39,18 +40,19 @@ FORBIDDEN = re.compile(
 
 def sources():
     for root in ROOTS:
-        for path in sorted((REPO / root).rglob("*")):
-            if path.suffix not in (".c", ".h"):
-                continue
-            if any(part in SKIP for part in path.parts):
-                continue
-            yield path
+        for dirpath, dirnames, filenames in os.walk(REPO / root):
+            dirnames[:] = sorted(d for d in dirnames if d not in SKIP)
+            for name in sorted(filenames):
+                if name.endswith((".c", ".h")):
+                    yield Path(dirpath) / name
 
 
 def main():
     hits = []
     for path in sources():
         text = path.read_text(encoding="utf-8", errors="replace")
+        if not FORBIDDEN.search(text):
+            continue
         for lineno, line in enumerate(text.splitlines(), 1):
             if FORBIDDEN.search(line):
                 hits.append(f"{path.relative_to(REPO)}:{lineno}: {line.strip()}")
