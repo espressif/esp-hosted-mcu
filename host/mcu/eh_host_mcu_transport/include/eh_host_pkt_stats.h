@@ -27,7 +27,7 @@ struct pkt_stats_t {
 	uint32_t sta_tx_out_drop;   /* dropped in the write path */
 	uint32_t sta_rx_in;         /* frames read from the CP */
 	uint32_t sta_rx_out;        /* delivered to the stack */
-	uint32_t tx_credit_stalls;  /* TX aggregates that timed out waiting for CP credit */
+	uint32_t tx_credit_stalls;  /* TX credit wait rounds that got no free CP buffer */
 #if EH_HOST_USB_RNDIS
 	uint32_t usb_rndis_tx_queued;
 	uint32_t usb_rndis_tx_sent;

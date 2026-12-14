@@ -739,15 +739,13 @@ static int sdio_tx_credit_ready(uint32_t buf_needed)
 /* ── SW_AGGR TX: pack queued frames 4B-aligned into one DMA aggregate ──
  * Mirrors the fg-v2 host tx_process: strict lane priority, ≤256 B ctrl frames
  * flush the aggregate (latency bypass), one credit charge per aggregate
- * (buf_needed = ceil(aggr_len / negotiated CP recv size)), bounded ctrl/bulk
- * credit wait + wedge detection. Runtime-selected; the per-packet body of
+ * (buf_needed = ceil(aggr_len / negotiated CP recv size)), credit wait that
+ * holds while the CP answers + wedge detection. Runtime-selected; the per-packet body of
  * sdio_write_task below stays byte-identical when not negotiated. */
 #define SDIO_AGGR_TX_LATENCY_BYPASS 256
 #define SDIO_AGGR_CREDIT_WAIT_BULK_MS 12
 #define SDIO_AGGR_CREDIT_WAIT_CTRL_MS 200
 #define SDIO_AGGR_NO_CREDIT_WEDGE     8
-
-static uint32_t  sdio_aggr_credit_timeouts = 0;
 
 /* Build one frame into the aggregate at dst; returns 4B-aligned length. */
 static uint32_t sdio_aggr_build_frame(uint8_t *dst, interface_buffer_handle_t *bh)
@@ -883,6 +881,7 @@ static void sdio_tx_aggregate_iter(void)
 	if (!aggr_len)
 		return;
 
+	uint32_t dead_rounds = 0;   /* consecutive rounds in which every credit read failed */
 	for (;;) {
 		uint32_t buf_needed = (aggr_len + cap - 1) / cap;   /* == 1 by construction */
 		int wait_ms = has_ctrl ? SDIO_AGGR_CREDIT_WAIT_CTRL_MS : SDIO_AGGR_CREDIT_WAIT_BULK_MS;
@@ -912,21 +911,18 @@ static void sdio_tx_aggregate_iter(void)
 			}
 		}
 		if (got != BUFFER_AVAILABLE) {
-			sdio_aggr_credit_timeouts++;
 #if ESP_PKT_STATS
 			pkt_stats.tx_credit_stalls++;
 #endif
-			if (has_ctrl || sdio_aggr_credit_timeouts >= SDIO_AGGR_NO_CREDIT_WEDGE)
-				ESP_LOGE(TAG, "SDIO aggr: no slave credits (%lu consecutive)%s — "
-				         "slave stalled?", (unsigned long)sdio_aggr_credit_timeouts,
-				         has_ctrl ? " [ctrl dropped]" : "");
-			if (!cp_answered && (sdio_aggr_credit_timeouts >= SDIO_AGGR_NO_CREDIT_WEDGE)) {
+			/* A CP that answers with no free buffer is draining slower than
+			 * this sender (slow Wi-Fi): wait on, these frames are accepted. */
+			dead_rounds = cp_answered ? 0 : dead_rounds + 1;
+			if (s_running && dead_rounds < SDIO_AGGR_NO_CREDIT_WEDGE)
+				continue;
+			if (s_running)
 				sdio_link_failed("TX credit read keeps failing");
-				sdio_aggr_credit_timeouts = 0;   /* next report after 8 more */
-			}
-			break;                                /* drop this aggregate */
+			break;                                /* stopping or link failed: drop */
 		}
-		sdio_aggr_credit_timeouts = 0;
 
 		SDIO_DRV_LOCK();
 		{
