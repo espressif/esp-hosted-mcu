@@ -22,6 +22,12 @@ extern "C" {
  * component transport layer. RPC handlers are registered separately
  * via constructor-based auto-registration when components are linked.
  *
+ * Call it from app_main() after the app has set up what host requests
+ * need, for example nvs_flash_init(): host requests can arrive before it
+ * returns. It returns once feature init has finished, so the app can use
+ * feature APIs right after it, or ESP_ERR_TIMEOUT after 10 s. A second
+ * call returns ESP_OK once feature init has finished.
+ *
  * @return ESP_OK on success, error code otherwise
  */
 esp_err_t eh_cp_init(void);

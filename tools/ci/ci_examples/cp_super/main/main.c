@@ -10,6 +10,7 @@
  */
 #include "esp_event.h"
 #include "nvs_flash.h"
+#include "eh_cp.h"
 
 void app_main(void)
 {
@@ -20,5 +21,7 @@ void app_main(void)
     }
     ESP_ERROR_CHECK(ret);
     ESP_ERROR_CHECK(esp_event_loop_create_default());
+
+    ESP_ERROR_CHECK(eh_cp_init());
     /* CP feature auto-init brings the enabled features up from here. */
 }

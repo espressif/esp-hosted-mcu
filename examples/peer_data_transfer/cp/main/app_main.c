@@ -24,6 +24,7 @@
 #include "freertos/event_groups.h"
 #include "eh_cp_feat_peer_data.h"
 #include "esp_check.h"
+#include "eh_cp.h"
 
 static const char *TAG = "ehcp_peer_data_transfer_mcu";
 
@@ -92,6 +93,8 @@ static void on_human(uint32_t msg_id_recvd, const uint8_t *data_recvd,
 void app_main(void)
 {
     esp_event_loop_create_default();
+    ESP_ERROR_CHECK(eh_cp_init());
+
     ESP_LOGI(TAG, "Peer Data Transfer Example — MCU CP");
 
     /* Register per-msg-id callbacks — msg_ids must match host's peer_data_example.c */

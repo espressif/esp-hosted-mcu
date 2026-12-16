@@ -21,6 +21,7 @@
 #endif
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <freertos/semphr.h>
 #include <esp_wifi.h>
 #include "lwip/sockets.h"
 #if EH_CP_FEAT_HOST_PS_READY
@@ -32,14 +33,42 @@ static const char *TAG = "ehcp_cli";
 static esp_console_repl_t *s_repl = NULL;
 static int                 s_cli_started = 0;
 
-/* Priority 80 — runs after core is up. */
+/* Serialises start/stop with cli_start_task; NULL without auto-init. */
+static SemaphoreHandle_t   s_cli_lock = NULL;
+
+static void cli_lock(void)
+{
+	if (s_cli_lock)
+		xSemaphoreTake(s_cli_lock, portMAX_DELAY);
+}
+
+static void cli_unlock(void)
+{
+	if (s_cli_lock)
+		xSemaphoreGive(s_cli_lock);
+}
+
+#if EH_CP_FEAT_CLI_AUTO_INIT
+static void cli_start_task(void *arg)
+{
+	(void)arg;
+	(void)eh_cp_feat_cli_start("coprocessor> ");
+	vTaskDelete(NULL);
+}
+
+/* Priority 80 — runs after core is up. The console probe waits up to 500 ms
+ * for a terminal to answer, so the start runs off the feature-init path. */
 static esp_err_t eh_cp_feat_cli_init(void)
 {
-	return eh_cp_feat_cli_start("coprocessor> ");
+	if (!s_cli_lock && !(s_cli_lock = xSemaphoreCreateMutex()))
+		return ESP_ERR_NO_MEM;
+	if (xTaskCreate(cli_start_task, "cli_start", EH_CP_TASK_STACK_SIZE, NULL,
+	                tskIDLE_PRIORITY + 1, NULL) != pdPASS)
+		return ESP_ERR_NO_MEM;
+	return ESP_OK;
 }
 
 /* No deinit_fn: tearing down the CLI from its own task is unsafe. */
-#if EH_CP_FEAT_CLI_AUTO_INIT
 EH_CP_FEAT_REGISTER(eh_cp_feat_cli_init,
                    NULL,
                    "cli",
@@ -367,7 +396,7 @@ int eh_cp_feat_cli_register_commands(void)
 }
 
 
-esp_err_t eh_cp_feat_cli_start(const char* custom_prompt)
+static esp_err_t cli_start(const char* custom_prompt)
 {
 	esp_err_t ret = 0;
 
@@ -431,14 +460,23 @@ esp_err_t eh_cp_feat_cli_start(const char* custom_prompt)
 	return ESP_OK;
 }
 
+esp_err_t eh_cp_feat_cli_start(const char* custom_prompt)
+{
+	cli_lock();
+	esp_err_t ret = cli_start(custom_prompt);
+	cli_unlock();
+	return ret;
+}
+
 void eh_cp_feat_cli_stop(void)
 {
-	if (!s_cli_started || !s_repl) {
-		return;
+	cli_lock();
+	if (s_cli_started && s_repl) {
+		esp_console_stop_repl(s_repl);
+		s_repl = NULL;
+		s_cli_started = 0;
 	}
-	esp_console_stop_repl(s_repl);
-	s_repl = NULL;
-	s_cli_started = 0;
+	cli_unlock();
 }
 
 #endif /*ESP_HOSTED_CP_FEAT_CLI*/
