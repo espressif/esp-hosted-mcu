@@ -2116,16 +2116,16 @@ static void *bus_init_internal(void)
 /* One tick at 100 Hz, so a fast failure does not spin. */
 #define CARD_INIT_RETRY_GAP_MS 10
 
+/* At least one attempt; timeout_ms 0 = no limit. */
 static esp_err_t transport_card_init(void *bus_handle, uint32_t timeout_ms)
 {
 	const int64_t deadline_us = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
 	bool first = true;
 	int res;
 
-	/* Always attempt at least one init, even if timeout_ms == 0. */
 	for (;;) {
 		res = eh_host_port_sdio_card_init(bus_handle, first);
-		if (res == ESP_OK || esp_timer_get_time() >= deadline_us) {
+		if (res == ESP_OK || (timeout_ms && esp_timer_get_time() >= deadline_us)) {
 			return res;
 		}
 		first = false;
@@ -2141,6 +2141,15 @@ static esp_err_t transport_gpio_reset(void *bus_handle, eh_gpio_pin_t reset_pin)
 
 /* Wall time; on expiry the co-processor is reset. */
 #define CARD_INIT_TIMEOUT_MS 2000
+
+/* After a CP reset: the CP app starts its SDIO slave only when it calls
+ * eh_cp_init(), after its own setup. Wait as long as bring-up, >= 2 s. */
+#if (EH_HOST_PORT_CP_BRINGUP_TIMEOUT_MS == 0) || \
+    (EH_HOST_PORT_CP_BRINGUP_TIMEOUT_MS > CARD_INIT_TIMEOUT_MS)
+#define CARD_INIT_AFTER_RESET_TIMEOUT_MS EH_HOST_PORT_CP_BRINGUP_TIMEOUT_MS
+#else
+#define CARD_INIT_AFTER_RESET_TIMEOUT_MS CARD_INIT_TIMEOUT_MS
+#endif
 
 static int ensure_slave_bus_ready(void *bus_handle)
 {
@@ -2181,7 +2190,7 @@ static int ensure_slave_bus_ready(void *bus_handle)
 			transport_gpio_reset(bus_handle, reset_pin);
 		}
 
-		res = transport_card_init(bus_handle, CARD_INIT_TIMEOUT_MS);
+		res = transport_card_init(bus_handle, CARD_INIT_AFTER_RESET_TIMEOUT_MS);
 		if (res) {
 			ESP_LOGE(TAG, "card init failed even after slave reset");
 		} else {
@@ -2221,7 +2230,7 @@ static int ensure_slave_bus_ready(void *bus_handle)
 		ESP_LOGW(TAG, "Reset co-processor using GPIO[%u]", reset_pin.pin);
 		transport_gpio_reset(bus_handle, reset_pin);
 
-		res = transport_card_init(bus_handle, CARD_INIT_TIMEOUT_MS);
+		res = transport_card_init(bus_handle, CARD_INIT_AFTER_RESET_TIMEOUT_MS);
 		if (res) {
 			ESP_LOGE(TAG, "card init failed");
 		} else {
