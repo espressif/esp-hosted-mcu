@@ -41,6 +41,30 @@ Wi-Fi is the primary function of ESP-Hosted and is **enabled by default** — no
 
 ---
 
+## When the link is slower than the application (MCU host)
+
+The host puts each station frame in the SDIO TX queue. When the Wi-Fi link sends slower than the application (weak signal, congested channel), the queue becomes full. Select what a send does then, at run time, with `eh_host_set_tuning()` (compat `esp_hosted_set_tuning()`):
+
+| Preset | When the TX queue is full | Use it for |
+| :--- | :--- | :--- |
+| `STA_TX_BLOCKING()` (default) | The send waits for space. No frame is lost. Received traffic also slows down while the send waits | TCP, bulk transfer |
+| `STA_TX_REALTIME()` | A packet longer than 256 bytes fails at once: UDP `sendto()` returns -1 with `errno` `ENOMEM` (as ESP-IDF Wi-Fi). TCP gets no error and sends the segment again. Shorter packets (TCP ACK, ping reply, RTCP) wait as with BLOCKING | Live audio and video over UDP: lower the bitrate when `sendto()` fails |
+
+When `sendto()` fails with `ENOMEM`, wait before the next send (for example one FreeRTOS tick) instead of sending again at once. A sender that loops without a wait takes the CPU from other tasks: in a bench test with a high-priority sender, the host RPC round trip (p95) went from about 10 ms to 40-100 ms.
+
+```c
+#include "esp_hosted.h"
+
+eh_host_tuning_t t = { .sta_tx_q = STA_TX_REALTIME() };
+esp_hosted_set_tuning(STA_TX_Q, &t);
+/* ... */
+esp_hosted_clear_tuning(STA_TX_Q);      /* back to the default */
+```
+
+To change only one value, start from a preset and set the field: `enqueue_timeout_ms` (how long a packet waits before the send fails) and `block_small_pkt_len` (packets of this length or shorter always wait). To change the boot default without code, enable `Enable station TX queue tuning` in `menuconfig` under Host core → Tuning (`ESP_HOSTED_HOST_STA_TX_Q_TUNING`); its defaults are those of `STA_TX_REALTIME()`. The API still changes it at run time, and `esp_hosted_clear_tuning()` goes back to the `menuconfig` value. The setting stays in RAM until the host reboots; a co-processor reset does not change it. Only the SDIO transport has it now; other transports return `ESP_ERR_NOT_SUPPORTED`. With `ESP_HOSTED_HOST_PKT_STATS`, `in_fail` in the `STA TX` stats line counts the sends that failed. See `eh_host_tuning.h`.
+
+---
+
 ## Start here
 
 - [Wi-Fi Station](../../examples/wifi/sta/README.md) — connect to an access point; the best first example on either host.

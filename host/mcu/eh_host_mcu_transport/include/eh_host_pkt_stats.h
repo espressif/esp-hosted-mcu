@@ -22,6 +22,7 @@ extern "C" {
  * torn reads acceptable) — mirrors the CP's pkt_stats. */
 struct pkt_stats_t {
 	uint32_t sta_tx_in_pass;    /* accepted by bus_tx */
+	uint32_t sta_tx_in_fail;    /* refused by bus_tx: TX queue full (STA_TX_Q tuning) */
 	uint32_t sta_tx_trans_in;   /* entered the bus write path */
 	uint32_t sta_tx_out;        /* sent to the CP */
 	uint32_t sta_tx_out_drop;   /* dropped in the write path */

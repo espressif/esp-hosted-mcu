@@ -32,9 +32,10 @@ static void pkt_stats_timer_func(void *arg)
 		         (unsigned long)st.credit_reset, (unsigned long)st.credit_bad);
 	}
 #endif
-	ESP_LOGI(TAG, "STA TX: in[%lu] trans[%lu] out[%lu] drop[%lu] credit_stall[%lu] "
+	ESP_LOGI(TAG, "STA TX: in[%lu] in_fail[%lu] trans[%lu] out[%lu] drop[%lu] credit_stall[%lu] "
 	         "RX: in[%lu] out[%lu]",
 	         (unsigned long)pkt_stats.sta_tx_in_pass,
+	         (unsigned long)pkt_stats.sta_tx_in_fail,
 	         (unsigned long)pkt_stats.sta_tx_trans_in,
 	         (unsigned long)pkt_stats.sta_tx_out,
 	         (unsigned long)pkt_stats.sta_tx_out_drop,

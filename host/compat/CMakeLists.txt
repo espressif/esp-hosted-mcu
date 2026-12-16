@@ -28,6 +28,10 @@ if(CONFIG_ESP_HOSTED_HOST_FEAT_BT_TX_POWER_READY AND NOT CONFIG_BT_CONTROLLER_EN
     target_include_directories(esp_hosted_compat PUBLIC bt/include)
 endif()
 
+if(TARGET eh_host_mcu_transport)
+    target_link_libraries(esp_hosted_compat PUBLIC eh_host_mcu_transport)
+endif()
+
 # Feature deps — link only when the feature target exists.
 foreach(_feat bt system cp_ext_coex gpio_exp phy_ant ota heartbeat peer_data
               mem_monitor nw_split power_save openthread

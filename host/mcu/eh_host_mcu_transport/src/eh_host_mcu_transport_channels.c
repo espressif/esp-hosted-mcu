@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <errno.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -83,7 +84,8 @@ static esp_err_t transport_tx(uint8_t if_type, uint8_t if_num, uint8_t pkt_type,
         return ESP_OK;
     }
     if (if_type == ESP_STA_IF || if_type == ESP_AP_IF) {
-        return netif_tx_failed();
+        /* Queue full: as ESP-IDF Wi-Fi (ERR_MEM, sendto() errno ENOMEM). */
+        return rc == -ENOMEM ? ESP_ERR_NO_MEM : netif_tx_failed();
     }
     return ESP_FAIL;
 }

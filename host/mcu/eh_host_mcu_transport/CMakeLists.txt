@@ -16,6 +16,7 @@ set(EH_TRANSPORT_SRCS
     "src/eh_host_mcu_transport_init_event.c"
     "src/eh_host_mcu_transport_send_caps.c"
     "src/eh_host_mcu_hci.c"
+    "src/eh_host_tuning.c"
 )
 
 if(CONFIG_ESP_HOSTED_HOST_TRANSPORT_BUS_SPI_READY)

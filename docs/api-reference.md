@@ -49,6 +49,21 @@ Header: `eh_host_transport_config.h` · compat `esp_hosted_transport_config.h`
 
 Transport IDs: `EH_HOST_TRANSPORT_{NONE,SDIO,SPI_HD,SPI,UART,USB_OTG}`. `EH_HOST_TRANSPORT_USB_OTG` is experimental.
 
+## Run-time tuning (MCU host)
+Header: `eh_host_tuning.h` · compat `esp_hosted.h`
+
+| Native | Compat | Purpose |
+| :--- | :--- | :--- |
+| `eh_host_set_tuning(id, &t)` | `esp_hosted_set_tuning()` | Set one tunable from the member of `t` for `id` |
+| `eh_host_get_tuning(id, &t)` | `esp_hosted_get_tuning()` | Read the value in use (the default when not set) |
+| `eh_host_clear_tuning(id)` | `esp_hosted_clear_tuning()` | Remove it: the host behaves as if it was never set |
+
+| `id` | Member of `eh_host_tuning_t` | Presets | Transports |
+| :--- | :--- | :--- | :--- |
+| `STA_TX_Q` | `.sta_tx_q` (`eh_host_sta_tx_q_tuning_t`) | `STA_TX_BLOCKING()` (default; boot default can be set with `ESP_HOSTED_HOST_STA_TX_Q_TUNING`), `STA_TX_REALTIME()` | SDIO |
+
+See [Wi-Fi: when the link is slower than the application](features/wifi.md#when-the-link-is-slower-than-the-application-mcu-host).
+
 ## Core init & lifecycle
 Header: `eh_host_core.h` · compat `esp_hosted.h`
 
