@@ -1,5 +1,6 @@
 # Unreleased
 
+- cp: the CLI feature starts its console in its own task. Feature init, and with it `eh_cp_init()`, no longer waits for the console probe, which waits up to 500 ms for a terminal to answer (feature init 562 ms to 6 ms on an emulated ESP32-C6 with the CLI on)
 - cp: `eh_cp_init()` returns once feature auto-init has finished, as the host's `esp_hosted_connect_to_slave()` does. The app can register feature callbacks, for example `eh_cp_feat_peer_data_register_callback()`, right after it. Before, such a call could return `ESP_ERR_INVALID_STATE`
 - cp: `ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN` is `n` by default on the co-processor. The app calls `eh_cp_init()` after its own setup, for example after `nvs_flash_init()`. Before, ESP-Hosted started before `app_main()`. A host `esp_wifi_init()` with NVS enabled could then arrive before the app initialised NVS, and fail ([GH#281](https://github.com/espressif/esp-hosted-mcu/issues/281)). A co-processor app that does not call `eh_cp_init()` must add the call, or set the option to `y`. A project with an existing `sdkconfig` keeps its old value
 - pre-commit: the nano-printf specifier check skips `build` and other excluded trees while walking, instead of descending into them and filtering afterwards
