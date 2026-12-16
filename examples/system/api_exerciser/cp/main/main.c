@@ -7,6 +7,7 @@
 #include "esp_log.h"
 #include "esp_event.h"
 #include "nvs_flash.h"
+#include "eh_cp.h"
 
 #include "esp_check.h"
 
@@ -26,4 +27,6 @@ void app_main(void)
 
     /* create default event loop */
     ESP_ERROR_CHECK(esp_event_loop_create_default());
+
+    ESP_ERROR_CHECK(eh_cp_init());
 }

@@ -5,6 +5,7 @@
  */
 #include "esp_log.h"
 #include "nvs_flash.h"
+#include "eh_cp.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "soc/soc_caps.h"
@@ -23,6 +24,8 @@ void app_main(void)
         ret = nvs_flash_init();
     }
     ESP_ERROR_CHECK(ret);
+
+    ESP_ERROR_CHECK(eh_cp_init());
 
     ESP_LOGI(TAG, "ESP-Hosted CP BT controller-only firmware running");
     for (;;) {

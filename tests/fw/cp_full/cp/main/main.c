@@ -11,9 +11,8 @@
 #include "esp_log.h"
 #include "esp_event.h"
 #include "nvs_flash.h"
+#include "eh_cp.h"
 #include "esp_check.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include "eh_cp_feat_peer_data.h"
 
 static const char *TAG = "eh_cp_full";
@@ -47,16 +46,13 @@ void app_main(void)
 
     ESP_ERROR_CHECK(esp_event_loop_create_default());
 
-    /* peer_data auto-inits asynchronously (auto_feat_init_task); retry until it is up */
+    ESP_ERROR_CHECK(eh_cp_init());
+
     static const uint32_t req[] = { MSG_ID_CAT, MSG_ID_DOG, MSG_ID_HUMAN };
     static const uint32_t rsp[] = { MSG_ID_MEOW, MSG_ID_WOOF, MSG_ID_HELLO };
     for (int i = 0; i < 3; i++) {
-        int tries = 0;
-        while ((ret = eh_cp_feat_peer_data_register_callback(req[i], on_peer_data,
-                        (void *)(uintptr_t)rsp[i])) == ESP_ERR_INVALID_STATE && tries++ < 200) {
-            vTaskDelay(pdMS_TO_TICKS(50));
-        }
-        ESP_ERROR_CHECK(ret);
+        ESP_ERROR_CHECK(eh_cp_feat_peer_data_register_callback(req[i], on_peer_data,
+                        (void *)(uintptr_t)rsp[i]));
     }
     ESP_LOGI(TAG, "peer data echo ready");
 }

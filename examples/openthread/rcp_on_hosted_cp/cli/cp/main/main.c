@@ -7,6 +7,7 @@
 #include "esp_log.h"
 #include "esp_event.h"
 #include "nvs_flash.h"
+#include "eh_cp.h"
 
 #include "esp_check.h"
 #if CONFIG_OPENTHREAD_RCP_UART
@@ -96,6 +97,8 @@ void app_main(void)
     ESP_ERROR_CHECK(ret);
 
     ESP_ERROR_CHECK(esp_event_loop_create_default());
+
+    ESP_ERROR_CHECK(eh_cp_init());
 
 #if CONFIG_OPENTHREAD_RCP_UART
     ot_rcp_uart_start();

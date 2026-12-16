@@ -49,6 +49,7 @@
 /* Limit feature count to the mask size; overflow could skip init/deinit. */
 #define EH_CP_FEAT_CAP 32
 static void auto_feat_init_task(void *pvParameters);
+static esp_err_t await_feat_init(void);
 static size_t feat_count(void);
 static size_t feat_next(uint32_t *seen, size_t n, bool ascending);
 
@@ -1018,6 +1019,9 @@ esp_err_t eh_cp_init(void)
 
     xSemaphoreTake(g_init_mutex, portMAX_DELAY);
     esp_err_t ret = eh_cp_init_internal();
+    /* Like the host's connect_to_slave(): return once features are up. */
+    if (ret == ESP_OK)
+        ret = await_feat_init();
     xSemaphoreGive(g_init_mutex);
     return ret;
 }
@@ -1105,8 +1109,8 @@ static void populate_core_caps(void)
     ESP_LOGI(TAG, "Core caps: 0x%02x  ext_caps: 0x%08"PRIx32, caps, ext_caps);
 }
 
-/* Wait for feature init to finish before deinit. */
-static esp_err_t deinit_await_feat_init(void)
+/* Feature init runs in auto_feat_init_task; init and deinit wait for it. */
+static esp_err_t await_feat_init(void)
 {
     if (!g_auto_feat_init_done_eg)
         return ESP_OK;
@@ -1115,8 +1119,7 @@ static esp_err_t deinit_await_feat_init(void)
                                            EH_CP_FEAT_INIT_DONE_BIT, pdFALSE, pdTRUE,
                                            pdMS_TO_TICKS(EH_CP_FEAT_INIT_WAIT_MS));
     if (!(done & EH_CP_FEAT_INIT_DONE_BIT)) {
-        ESP_LOGE(TAG, "deinit: feature init unfinished after %d ms, releasing nothing",
-                 EH_CP_FEAT_INIT_WAIT_MS);
+        ESP_LOGE(TAG, "feature init unfinished after %d ms", EH_CP_FEAT_INIT_WAIT_MS);
         return ESP_ERR_TIMEOUT;
     }
     return ESP_OK;
@@ -1240,7 +1243,7 @@ esp_err_t eh_cp_deinit(void)
     if (g_eh_cp_state == EH_CP_DOWN)
         return ESP_OK;
 
-    esp_err_t ret = deinit_await_feat_init();
+    esp_err_t ret = await_feat_init();
     if (ret != ESP_OK)
         return ret;
 

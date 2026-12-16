@@ -3,14 +3,19 @@ menu "Common config (Host & Coprocessor)"
 
 	config ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN
 		bool "Start ESP-Hosted automatically"
+		default n if ESP_HOSTED_CP
 		default y
 		help
 			y: ESP-Hosted starts by itself.
 			Host: the first hosted call, for example esp_wifi_init(), starts
 			the link and waits until it is up.
-			Coprocessor: ESP-Hosted starts before app_main().
+			Coprocessor: ESP-Hosted starts before app_main(). Host requests
+			can then arrive before app_main() sets up what they need, such
+			as NVS for esp_wifi_init().
 
-			n: the app calls esp_hosted_init() and
+			n (coprocessor default): the app calls eh_cp_init() after its
+			own setup, for example after nvs_flash_init().
+			n (host): the app calls esp_hosted_init() and
 			esp_hosted_connect_to_slave().
 
 endmenu

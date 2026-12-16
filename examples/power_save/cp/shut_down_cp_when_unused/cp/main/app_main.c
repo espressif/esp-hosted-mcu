@@ -9,6 +9,7 @@
 #include "esp_system.h"
 #include "esp_log.h"
 #include "nvs_flash.h"
+#include "eh_cp.h"
 #include "eh_cp_event.h"
 #include "esp_check.h"
 
@@ -25,6 +26,8 @@ void app_main(void)
     ESP_ERROR_CHECK(ret);
 
     esp_event_loop_create_default();
+
+    ESP_ERROR_CHECK(eh_cp_init());
 
     ESP_LOGI(TAG, "shut_down_cp coprocessor ready (host controls power via reset)");
 }
