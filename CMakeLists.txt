@@ -106,7 +106,7 @@ if(CONFIG_ESP_HOSTED_ENABLED)
 	# port files
 	list(APPEND priv_include "${host_dir}/port/esp/freertos/include")
 
-	if(CONFIG_ESP_HOSTED_HOST_AUTO_INIT)
+	if(CONFIG_ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN)
 		list(APPEND srcs "${host_dir}/port/esp/freertos/src/port_esp_hosted_host_init.c")
 	endif()
 

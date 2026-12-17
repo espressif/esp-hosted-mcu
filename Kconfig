@@ -10,7 +10,7 @@ config ESP_HOSTED_ENABLED
 menu "ESP-Hosted config"
 	depends on ESP_HOSTED_ENABLED
 
-	config ESP_HOSTED_HOST_AUTO_INIT
+	config ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN
 		bool "Initialize ESP-Hosted automatically at startup"
 		default y
 		help
