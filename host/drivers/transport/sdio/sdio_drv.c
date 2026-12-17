@@ -1376,9 +1376,8 @@ retry_rx_get_buffer:
 		sdio_rx_byte_count += len_from_slave;
 		sdio_rx_byte_count = sdio_rx_byte_count % ESP_RX_BYTE_MAX;
 
-#if H_SDIO_HOST_RX_MODE != H_SDIO_ALWAYS_HOST_RX_MAX_TRANSPORT_SIZE
-		pending = true;
-#endif
+		/* Wait for the co-processor's next interrupt: an immediate register re-read
+		 * would hold the bus while the copy task delivers this read. */
 
 		if (unlikely(ret)) {
 #if !H_SDIO_RX_DOUBLE_BUFFERING
