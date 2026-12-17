@@ -60,7 +60,7 @@ Header: `eh_host_tuning.h` · compat `esp_hosted.h`
 
 | `id` | Member of `eh_host_tuning_t` | Presets | Transports |
 | :--- | :--- | :--- | :--- |
-| `STA_TX_Q` | `.sta_tx_q` (`eh_host_sta_tx_q_tuning_t`) | `STA_TX_BLOCKING()` (default; boot default can be set with `ESP_HOSTED_HOST_STA_TX_Q_TUNING`), `STA_TX_REALTIME()` | SDIO |
+| `STA_TX_Q` | `.sta_tx_q` (`eh_host_sta_tx_q_tuning_t`) | `STA_TX_REALTIME()` (default; boot default can be set with `ESP_HOSTED_HOST_STA_TX_Q_TUNING`), `STA_TX_BLOCKING()` | SDIO |
 
 See [Wi-Fi: when the link is slower than the application](features/wifi.md#when-the-link-is-slower-than-the-application-mcu-host).
 

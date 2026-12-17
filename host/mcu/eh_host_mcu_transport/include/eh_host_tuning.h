@@ -11,7 +11,7 @@
  *   eh_host_clear_tuning(id);      remove it: the host behaves as if it was never set
  *
  *   id         union member   default                                       transports
- *   STA_TX_Q   .sta_tx_q      STA_TX_BLOCKING(), or the menuconfig value    SDIO
+ *   STA_TX_Q   .sta_tx_q      STA_TX_REALTIME(), or the menuconfig value    SDIO
  *                             (ESP_HOSTED_HOST_STA_TX_Q_TUNING)
  *
  * A value is kept in RAM until the host reboots; a co-processor reset does not
@@ -61,15 +61,20 @@ typedef struct {
     uint16_t block_small_pkt_len;       /* FAIL_TIMEOUT only: packets of this length (bytes,
                                            Ethernet frame) or shorter block as with BLOCK.
                                            Keeps TCP ACK, ping reply and RTCP. 0: none */
+    int16_t  small_pkt_timeout_ms;      /* FAIL_TIMEOUT only: how long such a small packet waits
+                                           before the send fails. -1: no limit (blocks as with
+                                           BLOCK); 0: fails at once. A small packet waits on the
+                                           lwIP thread, so a limit caps that stall.
+                                           Rounded down to FreeRTOS ticks */
 } eh_host_sta_tx_q_tuning_t;
 
 /* Presets. A zero-filled eh_host_sta_tx_q_tuning_t is the same as STA_TX_BLOCKING(). */
 
 /* Bulk transfer, TCP: no frame lost, highest TX throughput. */
-#define STA_TX_BLOCKING()   { .on_q_full = BLOCK_ON_Q_FULL, .enqueue_timeout_ms = 0, .block_small_pkt_len = 0 }
+#define STA_TX_BLOCKING()   { .on_q_full = BLOCK_ON_Q_FULL, .enqueue_timeout_ms = 0, .block_small_pkt_len = 0, .small_pkt_timeout_ms = -1 }
 /* Live audio/video over UDP: the application sees a full link at once and
  * received traffic stays responsive. */
-#define STA_TX_REALTIME()   { .on_q_full = FAIL_TIMEOUT_ON_Q_FULL, .enqueue_timeout_ms = 0, .block_small_pkt_len = 256 }
+#define STA_TX_REALTIME()   { .on_q_full = FAIL_TIMEOUT_ON_Q_FULL, .enqueue_timeout_ms = 0, .block_small_pkt_len = 256, .small_pkt_timeout_ms = 10 }
 
 /* Value of one tunable. The id passed with it selects the member. */
 typedef union {
