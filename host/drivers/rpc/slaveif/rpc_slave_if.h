@@ -666,6 +666,10 @@ typedef struct Ctrl_cmd_t {
 
 	void *rpc_free_buff_hdls[MAX_FREE_BUFF_HANDLES];
 	uint8_t n_rpc_free_buff_hdls;
+
+	/* internal: where a request is between rpc_send_req() and its free, so that it has one
+	 * owner at a time (rpc_core.c). 0 (calloc) until it is queued. */
+	uint8_t tx_state;
 } ctrl_cmd_t;
 
 
