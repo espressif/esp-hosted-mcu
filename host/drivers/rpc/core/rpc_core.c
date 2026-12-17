@@ -57,6 +57,7 @@ static uint32_t uid = 0;
 typedef struct {
 	uint32_t uid;
 	void * sem;
+	ctrl_cmd_t *resp; /* the response of this caller, handed over here */
 } sync_rsp_t;
 
 typedef struct {
@@ -101,13 +102,12 @@ static rpc_evt_cb_t rpc_evt_cb_table[RPC_ID__Event_Max - RPC_ID__Event_Base] = {
 
 static int call_event_callback(ctrl_cmd_t *app_event);
 static int is_async_resp_callback_available(ctrl_cmd_t *app_resp);
-static int is_sync_resp_sem_available(uint32_t uid);
 static int call_async_resp_callback(ctrl_cmd_t *app_resp);
 static int set_async_resp_callback(ctrl_cmd_t *app_req, rpc_rsp_cb_t resp_cb, void *timer_hdl);
 static int set_sync_resp_sem(ctrl_cmd_t *app_req);
-static int wait_for_sync_response(ctrl_cmd_t *app_req);
+static int wait_for_sync_response(ctrl_cmd_t *app_req, ctrl_cmd_t **resp);
 static void rpc_async_timeout_handler(void *arg);
-static int post_sync_resp_sem(ctrl_cmd_t *app_resp);
+static bool deliver_sync_resp(ctrl_cmd_t *app_resp);
 
 
 /* Open serial interface
@@ -187,6 +187,7 @@ static int process_rpc_tx_msg(ctrl_cmd_t *app_req)
 	uint8_t  *tx_data = NULL;
 	int       ret = SUCCESS;
 	int32_t   failure_status = 0;
+	ctrl_cmd_t *sync_fail_resp = NULL;
 
 	req.msg_type = RPC_TYPE__Req;
 
@@ -296,20 +297,10 @@ fail_req:
 		app_resp->msg_type = RPC_TYPE__Resp;
 		app_resp->msg_id = (app_req->msg_id - RPC_ID__Req_Base + RPC_ID__Resp_Base);
 		app_resp->resp_event_status = failure_status;
-
-		// same as process_rpc_rx_msg() for failed condition
-		esp_queue_elem_t elem = {0};
-		elem.buf = app_resp;
-		elem.buf_len = sizeof(ctrl_cmd_t);
-
-		if (g_h.funcs->_h_queue_item(rpc_rx_q, &elem, HOSTED_BLOCK_MAX)) {
-			ESP_LOGE(TAG, "RPC Q put fail");
-		} else if (CALLBACK_AVAILABLE == is_sync_resp_sem_available(app_resp->uid)) {
-			ESP_LOGV(TAG, "trigger semaphore to react to failed message uid %ld", app_resp->uid);
-			post_sync_resp_sem(app_resp);
-		} else {
-			ESP_LOGE(TAG, "no sync resp callback to react to failed message uid %ld", app_resp->uid);
-		}
+		/* to the waiting caller, by uid; delivered last, below: the caller
+		 * frees app_req as soon as it has its response */
+		app_resp->uid = app_req->uid;
+		sync_fail_resp = app_resp;
 	}
 
 fail_req2:
@@ -348,13 +339,16 @@ fail_req2:
 	}
 	/* Sync requests: Don't free - caller owns it */
 
+	/* Wake the sync caller only now: app_req is not touched after this */
+	if (sync_fail_resp)
+		deliver_sync_resp(sync_fail_resp);
+
 	return FAILURE;
 }
 
 /* Process RPC msg (response or event) received from ESP32 */
 static int process_rpc_rx_msg(Rpc * proto_msg, rpc_rx_ind_t rpc_rx_func)
 {
-	esp_queue_elem_t elem = {0};
 	ctrl_cmd_t *app_resp = NULL;
 	ctrl_cmd_t *app_event = NULL;
 
@@ -434,17 +428,9 @@ static int process_rpc_rx_msg(Rpc * proto_msg, rpc_rx_ind_t rpc_rx_func)
 			 * app_resp in case of async callbacks NOT provided
 			 * to free memory, please refer CLEANUP_APP_MSG macro
 			 **/
-			elem.buf = app_resp;
-			elem.buf_len = sizeof(ctrl_cmd_t);
-
-			if (g_h.funcs->_h_queue_item(rpc_rx_q, &elem, HOSTED_BLOCK_MAX)) {
-				ESP_LOGE(TAG, "RPC Q put fail");
-				goto free_buffers;
-			}
-
-			/* Call up rx ind to unblock caller */
-			if (CALLBACK_AVAILABLE == is_sync_resp_sem_available(app_resp->uid))
-				post_sync_resp_sem(app_resp);
+			/* handed to the caller waiting for its uid, or freed if none waits */
+			deliver_sync_resp(app_resp);
+			app_resp = NULL;
 		}
 
 	} else {
@@ -691,8 +677,7 @@ static const char *rpc_id_name(int id)
  **/
 static ctrl_cmd_t * get_response(int *read_len, ctrl_cmd_t *app_req)
 {
-	uint8_t * buf = NULL;
-	esp_queue_elem_t elem = {0};
+	ctrl_cmd_t *resp = NULL;
 	int ret = 0;
 
 	/* Any problems in response, return NULL */
@@ -703,7 +688,7 @@ static ctrl_cmd_t * get_response(int *read_len, ctrl_cmd_t *app_req)
 
 
 	/* Wait for response */
-	ret = wait_for_sync_response(app_req);
+	ret = wait_for_sync_response(app_req, &resp);
 	if (ret) {
 		if ((ret == RET_FAIL_TIMEOUT) || (errno == ETIMEDOUT))
 			ESP_LOGW(TAG, "Timeout waiting for Resp for [0x%x](%s)", app_req->msg_id, rpc_id_name(app_req->msg_id));
@@ -712,24 +697,9 @@ static ctrl_cmd_t * get_response(int *read_len, ctrl_cmd_t *app_req)
 		return NULL;
 	}
 
-	/* Fetch response from `esp_queue` */
-	if (g_h.funcs->_h_dequeue_item(rpc_rx_q, &elem, HOSTED_BLOCK_MAX)) {
-		ESP_LOGE(TAG, "rpc Rx Q Failed to dequeue");
-		return NULL;
-	}
-
-	if (elem.buf_len) {
-
-		*read_len = elem.buf_len;
-		buf = elem.buf;
-		return (ctrl_cmd_t*)buf;
-
-	} else {
-		ESP_LOGE(TAG, "rpc Q empty or uninitialised");
-		return NULL;
-	}
-
-	return NULL;
+	/* this caller's own response, from its table entry */
+	*read_len = sizeof(ctrl_cmd_t);
+	return resp;
 }
 
 /* Check and call rpc response asynchronous callback if available
@@ -778,27 +748,38 @@ static int call_async_resp_callback(ctrl_cmd_t *app_resp)
 }
 
 
-static int post_sync_resp_sem(ctrl_cmd_t *app_resp)
+/* A synchronous response goes to the table entry of its uid, and the waiting caller takes its
+ * own. Putting it into rpc_rx_q and letting the caller take the queue's first entry gave a caller
+ * the response of an earlier request whose caller had stopped waiting (later than its timeout,
+ * or an async response after its timer): every answer after it off by one, and with the queue
+ * (RPC_RX_QUEUE_SIZE) full of such responses the rx thread blocked for good, so every RPC timed
+ * out and rpc_core_deinit() waited forever for the thread. A response nobody waits for is freed.
+ * The semaphore is posted under the mutex: its caller destroys it only after taking the entry
+ * under the same mutex. Returns true if a caller took it. */
+static bool deliver_sync_resp(ctrl_cmd_t *app_resp)
 {
+	static uint32_t dropped;
+	bool taken = false;
 	int i;
 
-	// msg_id of RPC_ID__Resp_Base now means Invalid RPC Request
-	if ((app_resp->msg_id < RPC_ID__Resp_Base) ||
-		(app_resp->msg_id >= RPC_ID__Resp_Max)) {
-		return MSG_ID_OUT_OF_ORDER;
-	}
-
 	g_h.funcs->_h_lock_mutex(sync_rsp_table_mutex, HOSTED_BLOCK_MAX);
-	for (i = 0; i < MAX_SYNC_RPC_TRANSACTIONS; i++) {
-		if (sync_rsp_table[i].uid == app_resp->uid && sync_rsp_table[i].sem) {
-			int ret = g_h.funcs->_h_post_semaphore(sync_rsp_table[i].sem);
-			g_h.funcs->_h_unlock_mutex(sync_rsp_table_mutex);
-			return ret;
+	for (i = 0; app_resp->uid && i < MAX_SYNC_RPC_TRANSACTIONS; i++) {
+		if (sync_rsp_table[i].uid == app_resp->uid && sync_rsp_table[i].sem &&
+				!sync_rsp_table[i].resp) {
+			sync_rsp_table[i].resp = app_resp;
+			g_h.funcs->_h_post_semaphore(sync_rsp_table[i].sem);
+			taken = true;
+			break;
 		}
 	}
 	g_h.funcs->_h_unlock_mutex(sync_rsp_table_mutex);
-
-	return CALLBACK_NOT_REGISTERED;
+	if (!taken) {
+		dropped++;
+		ESP_LOGW(TAG, "Resp [0x%x] uid %" PRIu32 ": no caller waits for it: dropped (%" PRIu32 " so far)",
+				app_resp->msg_id, app_resp->uid, dropped);
+		CLEANUP_APP_MSG(app_resp);
+	}
+	return taken;
 }
 
 
@@ -910,13 +891,15 @@ static void cleanup_sync_table_entry(uint32_t cleanup_uid)
 		if (sync_rsp_table[i].uid == cleanup_uid) {
 			sync_rsp_table[i].uid = 0;
 			sync_rsp_table[i].sem = NULL;
+			CLEANUP_APP_MSG(sync_rsp_table[i].resp);
+			sync_rsp_table[i].resp = NULL;
 			break;
 		}
 	}
 	g_h.funcs->_h_unlock_mutex(sync_rsp_table_mutex);
 }
 
-static int wait_for_sync_response(ctrl_cmd_t *app_req)
+static int wait_for_sync_response(ctrl_cmd_t *app_req, ctrl_cmd_t **resp)
 {
 	int timeout_sec = 0;
 	int exp_resp_msg_id = 0;
@@ -957,6 +940,11 @@ static int wait_for_sync_response(ctrl_cmd_t *app_req)
 		// search the table again to make sure we clear the correct entry
 		for (i = 0; i < MAX_SYNC_RPC_TRANSACTIONS; i++) {
 			if (sync_rsp_table[i].uid == app_req->uid) {
+				// take this caller's response: one that came as the wait timed out is its own too
+				*resp = sync_rsp_table[i].resp;
+				sync_rsp_table[i].resp = NULL;
+				if (*resp)
+					ret = 0;
 				// clear table entry
 				sync_rsp_table[i].uid = 0;
 				sync_rsp_table[i].sem = NULL;
@@ -965,6 +953,8 @@ static int wait_for_sync_response(ctrl_cmd_t *app_req)
 			}
 		}
 		g_h.funcs->_h_unlock_mutex(sync_rsp_table_mutex);
+		if (!ret && !*resp)
+			ret = FAILURE;
 		if (entry_cleared && g_h.funcs->_h_destroy_semaphore(local_sem)) {
 			ESP_LOGE(TAG, "read sem rx for resp[0x%x] destroy failed", exp_resp_msg_id);
 		}
@@ -997,20 +987,6 @@ static int is_async_resp_callback_available(ctrl_cmd_t *app_resp)
 	return CALLBACK_NOT_REGISTERED;
 }
 
-static int is_sync_resp_sem_available(uint32_t uid)
-{
-	int i;
-
-	g_h.funcs->_h_lock_mutex(sync_rsp_table_mutex, HOSTED_BLOCK_MAX);
-	for (i = 0; i < MAX_SYNC_RPC_TRANSACTIONS; i++) {
-		if (sync_rsp_table[i].uid == uid) {
-			g_h.funcs->_h_unlock_mutex(sync_rsp_table_mutex);
-			return CALLBACK_AVAILABLE;
-		}
-	}
-	g_h.funcs->_h_unlock_mutex(sync_rsp_table_mutex);
-	return CALLBACK_NOT_REGISTERED;
-}
 
 /* Set rpc event callback
  * `rpc_evt_cb_table` will be updated with NULL by default
@@ -1226,6 +1202,8 @@ static int cleanup_sync_async_timer_table(void)
 		}
 		sync_rsp_table[i].uid = 0;
 		sync_rsp_table[i].sem = NULL;
+		CLEANUP_APP_MSG(sync_rsp_table[i].resp);
+		sync_rsp_table[i].resp = NULL;
 	}
 	g_h.funcs->_h_unlock_mutex(sync_rsp_table_mutex);
 
