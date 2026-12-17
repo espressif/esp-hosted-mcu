@@ -109,6 +109,72 @@ static int wait_for_sync_response(ctrl_cmd_t *app_req);
 static void rpc_async_timeout_handler(void *arg);
 static int post_sync_resp_sem(ctrl_cmd_t *app_resp);
 
+/* A synchronous request has one owner at a time: its caller until rpc_send_req() queues it, then
+ * the queue and the tx thread. A caller that is done (answered or timed out) while its request is
+ * still queued or being sent marks it abandoned; whoever holds it then (the tx thread, which drops
+ * it unsent, or the drain in rpc_core_deinit()) frees it. Without this, a request that timed out
+ * while the library was not ready was freed by its caller and again by rpc_core_deinit(). The
+ * state changes under sync_rsp_table_mutex. */
+#define RPC_REQ_QUEUED    1 /* in rpc_tx_q */
+#define RPC_REQ_TAKEN     2 /* the tx thread is sending it */
+#define RPC_REQ_DONE      3 /* sent, or failed: its caller frees it */
+#define RPC_REQ_ABANDONED 4 /* its caller is done with it: the queue's side frees it */
+
+static void rpc_req_set_state(ctrl_cmd_t *app_req, uint8_t from, uint8_t to, bool *was_from)
+{
+	g_h.funcs->_h_lock_mutex(sync_rsp_table_mutex, HOSTED_BLOCK_MAX);
+	*was_from = app_req->tx_state == from;
+	if (!*was_from)
+		app_req->tx_state = to;
+	g_h.funcs->_h_unlock_mutex(sync_rsp_table_mutex);
+}
+
+/* The tx thread took a synchronous request off rpc_tx_q. false: its caller had given up, so it is
+ * freed here, unsent. */
+static bool rpc_req_take(ctrl_cmd_t *app_req)
+{
+	bool abandoned;
+
+	rpc_req_set_state(app_req, RPC_REQ_ABANDONED, RPC_REQ_TAKEN, &abandoned);
+	if (abandoned) {
+		ESP_LOGW(TAG, "Req [0x%x] uid %" PRIu32 ": its caller gave up before it was sent: dropped",
+				app_req->msg_id, app_req->uid);
+		HOSTED_FREE(app_req);
+	}
+	return !abandoned;
+}
+
+/* The tx thread is done with a synchronous request: its caller frees it, unless it gave up
+ * meanwhile. */
+static void rpc_req_sent(ctrl_cmd_t *app_req)
+{
+	bool abandoned;
+
+	rpc_req_set_state(app_req, RPC_REQ_ABANDONED, RPC_REQ_DONE, &abandoned);
+	if (abandoned)
+		HOSTED_FREE(app_req);
+}
+
+/* The caller is done with its synchronous request (answered or not): freed now, or left to the
+ * queue's side if it is still queued or being sent. */
+static void rpc_req_release(ctrl_cmd_t *app_req)
+{
+	bool held = false;
+
+	g_h.funcs->_h_lock_mutex(sync_rsp_table_mutex, HOSTED_BLOCK_MAX);
+	if (app_req->tx_state == RPC_REQ_QUEUED || app_req->tx_state == RPC_REQ_TAKEN) {
+		held = true;
+		if (app_req->tx_state == RPC_REQ_QUEUED) {
+			ESP_LOGW(TAG, "Req [0x%x] uid %" PRIu32 " still queued (library not ready): left to the queue",
+					app_req->msg_id, app_req->uid);
+		}
+		app_req->tx_state = RPC_REQ_ABANDONED;
+	}
+	g_h.funcs->_h_unlock_mutex(sync_rsp_table_mutex);
+	if (!held)
+		HOSTED_FREE(app_req);
+}
+
 
 /* Open serial interface
  * This function may fail if the ESP32 kernel module is not loaded
@@ -598,8 +664,15 @@ static void rpc_tx_thread(void const *arg)
 		}
 
 		if (app_req) {
+			/* a synchronous request is the tx thread's until it is sent */
+			const bool is_sync = !app_req->rpc_rsp_cb;
+
+			if (is_sync && !rpc_req_take(app_req))
+				continue;
 			ESP_LOGV(TAG, "Processing RPC TX msg");
 			process_rpc_tx_msg(app_req);
+			if (is_sync)
+				rpc_req_sent(app_req);
 			/* app_req lifecycle:
 			 * - Async requests: Stored in async_rsp_table, freed when response arrives or timeout
 			 * - Sync requests: Freed by caller in rpc_wait_and_parse_sync_resp() after response
@@ -1053,7 +1126,7 @@ ctrl_cmd_t * rpc_wait_and_parse_sync_resp(ctrl_cmd_t *app_req)
 			HOSTED_FREE(rx_buf);
 		}
 	}
-	HOSTED_FREE(app_req);
+	rpc_req_release(app_req);
 	return rx_buf;
 }
 
@@ -1158,9 +1231,12 @@ int rpc_send_req(ctrl_cmd_t *app_req)
 	}
 
 	app_req->msg_type = RPC_TYPE__Req;
+	/* no endless wait for a full queue that nothing takes from while the library is not ready */
+	app_req->tx_state = RPC_REQ_QUEUED;
 
 	ESP_LOGV(TAG, "queueing rpc tx q with uid %" PRIu32, app_req->uid);
-	if (g_h.funcs->_h_queue_item(rpc_tx_q, &app_req, HOSTED_BLOCK_MAX)) {
+	if (g_h.funcs->_h_queue_item(rpc_tx_q, &app_req,
+			is_rpc_lib_ready() ? HOSTED_BLOCK_MAX : HOSTED_NON_BLOCKING)) {
 	  ESP_LOGE(TAG, "Failed to new app rpc req[0x%x] in tx queue", app_req->msg_id);
 	  goto fail_req;
 	}
@@ -1267,7 +1343,15 @@ int rpc_core_deinit(void)
 		/* Flush all remaining items and free their buffers */
 		while (g_h.funcs->_h_dequeue_item(rpc_tx_q, &buf_ptr, 0) == 0) {
 			if (buf_ptr) {
-				g_h.funcs->_h_free(buf_ptr);
+				/* a synchronous request whose caller still waits is the caller's to free;
+				 * one it abandoned, or an asynchronous one, is freed here */
+				ctrl_cmd_t *req = buf_ptr;
+				bool abandoned = true;
+
+				if (!req->rpc_rsp_cb)
+					rpc_req_set_state(req, RPC_REQ_ABANDONED, RPC_REQ_DONE, &abandoned);
+				if (abandoned)
+					g_h.funcs->_h_free(buf_ptr);
 			}
 		}
 		g_h.funcs->_h_destroy_queue(rpc_tx_q);
