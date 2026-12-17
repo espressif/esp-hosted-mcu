@@ -176,7 +176,7 @@ int esp_hosted_deinit(void)
 
 static inline esp_err_t esp_hosted_reconfigure(void)
 {
-	if (!esp_hosted_is_config_valid()) {
+	if (!esp_hosted_init_done || !esp_hosted_is_config_valid()) {
 		ESP_LOGE(TAG, "Transport not initialized, call esp_hosted_init() first");
 		return ESP_FAIL;
 	}

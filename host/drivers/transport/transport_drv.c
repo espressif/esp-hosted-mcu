@@ -164,6 +164,7 @@ esp_err_t teardown_transport(void)
 
 	if (bus_handle) {
 		bus_deinit_internal(bus_handle);
+		bus_handle = NULL;
 	}
 #if H_USE_MEMPOOL
 	/*
@@ -194,6 +195,11 @@ esp_err_t setup_transport(void(*esp_hosted_up_cb)(void))
 esp_err_t transport_drv_reconfigure(void)
 {
 	static int retry_slave_connection = 0;
+
+	if (!bus_handle) {
+		ESP_LOGE(TAG, "Transport not initialized, call esp_hosted_init() first");
+		return ESP_FAIL;
+	}
 
 	ESP_LOGI(TAG, "Attempt connection with slave: retry[%u]", retry_slave_connection);
 

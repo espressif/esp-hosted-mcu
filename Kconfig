@@ -10,6 +10,20 @@ config ESP_HOSTED_ENABLED
 menu "ESP-Hosted config"
 	depends on ESP_HOSTED_ENABLED
 
+	config ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN
+		bool "Initialize ESP-Hosted automatically at startup"
+		default y
+		help
+			A startup constructor initializes the host before app_main(),
+			even if the application never uses Hosted. Disable this option
+			to let the linker discard unused Hosted code and reduce firmware size.
+
+			When disabled, the application must call esp_hosted_init()
+			before using Hosted, including remote Wi-Fi (esp_wifi_init())
+			and Bluetooth (before connecting to the co-processor).
+			Apply any custom transport configuration before calling
+			esp_hosted_init().
+
 	choice ESP_HOSTED_CP_TARGET
 		bool "Choose the Co-processor to use"
 
