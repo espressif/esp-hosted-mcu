@@ -103,6 +103,83 @@ config ESP_HOSTED_DFLT_TASK_FROM_SPIRAM
 	  that would otherwise run out of internal RAM at start-up. Requires
 	  CONFIG_SPIRAM=y and a target that can place task stacks in SPIRAM.
 
+menuconfig ESP_HOSTED_HOST_STA_TX_Q_TUNING
+	bool "Enable station TX queue tuning"
+	depends on ESP_HOSTED_HOST_TRANSPORT_BUS_SDIO
+	default y
+	help
+	  Select what a Wi-Fi station send does when the host TX queue
+	  is full (SDIO only).
+	  - Off: the send blocks indefinitely. No frame is lost.
+	  - On (default): select the behaviour in this menu. The default
+	    values are STA_TX_REALTIME().
+	  The application can change it at run time with
+	  eh_host_set_tuning(STA_TX_Q, ...). eh_host_clear_tuning(STA_TX_Q)
+	  goes back to the value in this menu. See eh_host_tuning.h.
+
+if ESP_HOSTED_HOST_STA_TX_Q_TUNING
+
+choice ESP_HOSTED_HOST_STA_TX_Q_ON_FULL
+	prompt "When the TX queue is full"
+	default ESP_HOSTED_HOST_STA_TX_Q_FAIL_TIMEOUT
+	help
+	  Select by traffic type:
+	  - Block indefinitely: file upload, OTA, TCP only.
+	    The sender slows to the link speed. No frame is lost.
+	    Received traffic also slows while the sender blocks.
+	  - Return ENOMEM: live audio or video, UDP send and receive
+	    at the same time. sendto() returns -1 with errno ENOMEM,
+	    as with ESP-IDF Wi-Fi. Drop the frame or lower the
+	    bitrate. Do not send again at once.
+
+	config ESP_HOSTED_HOST_STA_TX_Q_BLOCK
+		bool "Block indefinitely"
+
+	config ESP_HOSTED_HOST_STA_TX_Q_FAIL_TIMEOUT
+		bool "Upon timeout: return ENOMEM (real-time streaming apps should prefer this)"
+endchoice
+
+config ESP_HOSTED_HOST_STA_TX_Q_ENQUEUE_TIMEOUT_MS
+	int "Timeout (ms)"
+	depends on ESP_HOSTED_HOST_STA_TX_Q_FAIL_TIMEOUT
+	range 0 65535
+	default 0
+	help
+	  Time that a send blocks before it fails.
+	  - 0: the send fails at once.
+	  - UDP: sendto() returns -1, errno ENOMEM.
+	  - TCP: no error. TCP sends the segment again.
+	  - The value is rounded down to FreeRTOS ticks. At a 100 Hz tick,
+	    a value below 10 ms is 0.
+
+config ESP_HOSTED_HOST_STA_TX_Q_BLOCK_SMALL_PKT_LEN
+	int "Packets up to this size always block (bytes)"
+	depends on ESP_HOSTED_HOST_STA_TX_Q_FAIL_TIMEOUT
+	range 0 65535
+	default 256
+	help
+	  A packet of this length or shorter blocks indefinitely.
+	  - Keeps TCP ACKs, ping replies and RTCP.
+	  - The length is the Ethernet frame length.
+	  - 0: every packet can fail.
+
+config ESP_HOSTED_HOST_STA_TX_Q_SMALL_PKT_TIMEOUT_MS
+	int "Wait limit for those small packets (ms)"
+	depends on ESP_HOSTED_HOST_STA_TX_Q_FAIL_TIMEOUT
+	range -1 32767
+	default 10
+	help
+	  Time that a small packet (see the size above) blocks before
+	  its send fails.
+	  - -1: no limit. The packet blocks until the queue has space.
+	  - 0: the send fails at once.
+	  - A small packet blocks on the lwIP thread, so all networking
+	    waits with it. A limit caps that wait.
+	  - The value is rounded down to FreeRTOS ticks. At a 100 Hz tick,
+	    a value below 10 ms is 0.
+
+endif
+
 endmenu
 
 menu "Traffic Shaping"

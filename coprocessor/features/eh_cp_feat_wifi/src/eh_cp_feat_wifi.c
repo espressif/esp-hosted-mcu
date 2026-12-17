@@ -35,24 +35,32 @@ extern esp_err_t eh_cp_feat_wifi_ext_dpp_deinit(void);
 #endif
 
 #if EH_CP_FEAT_WIFI_READY
-#define WIFI_TX_RETRY_DELAY_MS           1
+/* 1 ms, at least one tick: a 0-tick delay only yields, and a long hold would
+ * then starve lower-priority tasks (IDLE, task watchdog). */
+#define WIFI_TX_RETRY_TICKS     (pdMS_TO_TICKS(1) ? pdMS_TO_TICKS(1) : 1)
 
-/* Hold the frame over transient Wi-Fi pool exhaustion so a burst paces on the
- * bus instead of dropping into a TCP RTO. Any other error is terminal. */
+/* Pool full or Wi-Fi task queue full: Wi-Fi may take the frame on a retry. */
+static inline bool wifi_tx_busy(esp_err_t ret)
+{
+    return ret == ESP_ERR_NO_MEM || ret == ESP_ERR_WIFI_POST;
+}
+
+/* Hold the frame while Wi-Fi is busy, so slow air paces the bus (credits stop,
+ * the host blocks) instead of dropping an accepted frame. STA holds until Wi-Fi
+ * takes the frame or returns another error (e.g. not associated). SoftAP keeps
+ * the retry limit: a sleeping or absent station may keep the pool full for long. */
 static esp_err_t wifi_tx_with_retry(wifi_interface_t wifi_if, void *payload,
                                     uint16_t payload_len)
 {
-    esp_err_t ret = ESP_OK;
-    int retry = EH_CP_FEAT_WIFI_TX_RETRY_LIMIT;
+    int retry = EH_CP_FEAT_WIFI_AP_TX_RETRY_LIMIT;
+    esp_err_t ret;
 
-    do {
+    for (;;) {
         ret = esp_wifi_internal_tx(wifi_if, payload, payload_len);
-        if (ret != ESP_ERR_NO_MEM)
-            break;
-        vTaskDelay(pdMS_TO_TICKS(WIFI_TX_RETRY_DELAY_MS));
-    } while (--retry);
-
-    return ret;
+        if (!wifi_tx_busy(ret) || (wifi_if != WIFI_IF_STA && --retry <= 0))
+            return ret;
+        vTaskDelay(WIFI_TX_RETRY_TICKS);
+    }
 }
 
 static eh_cp_traffic_cb_t s_bus_rx_sta_tx_filter;

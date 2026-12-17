@@ -22,12 +22,13 @@ extern "C" {
  * torn reads acceptable) — mirrors the CP's pkt_stats. */
 struct pkt_stats_t {
 	uint32_t sta_tx_in_pass;    /* accepted by bus_tx */
+	uint32_t sta_tx_in_fail;    /* refused by bus_tx: TX queue full (STA_TX_Q tuning) */
 	uint32_t sta_tx_trans_in;   /* entered the bus write path */
 	uint32_t sta_tx_out;        /* sent to the CP */
 	uint32_t sta_tx_out_drop;   /* dropped in the write path */
 	uint32_t sta_rx_in;         /* frames read from the CP */
 	uint32_t sta_rx_out;        /* delivered to the stack */
-	uint32_t tx_credit_stalls;  /* TX aggregates that timed out waiting for CP credit */
+	uint32_t tx_credit_stalls;  /* TX credit wait rounds that got no free CP buffer */
 #if EH_HOST_USB_RNDIS
 	uint32_t usb_rndis_tx_queued;
 	uint32_t usb_rndis_tx_sent;

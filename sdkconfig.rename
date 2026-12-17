@@ -1,0 +1,3 @@
+# sdkconfig.rename: old Kconfig name -> new name (IDF reads this file from the component root).
+
+CONFIG_ESP_HOSTED_CP_WIFI_TX_RETRY_LIMIT    CONFIG_ESP_HOSTED_CP_WIFI_AP_TX_RETRY_LIMIT

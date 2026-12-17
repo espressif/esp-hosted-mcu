@@ -160,7 +160,8 @@ eh_host_port_err_t eh_host_port_task_wake(eh_host_port_task_t *task)
 void eh_host_port_task_delay_ms(uint32_t ms)
 {
     if (ms == 0) { taskYIELD(); return; }
-    vTaskDelay(pdMS_TO_TICKS(ms));
+    TickType_t ticks = pdMS_TO_TICKS(ms);
+    vTaskDelay(ticks ? ticks : 1);   /* below one tick, pdMS_TO_TICKS gives 0: a yield, not a sleep */
 }
 
 void eh_host_port_task_delay_us(uint32_t us)

@@ -128,7 +128,7 @@ sequenceDiagram
 On the CP:
 
 - If the RX pool is empty, `uart_rx_task` waits for a free buffer. The bytes wait in the driver ring.
-- If Wi-Fi TX is full, `wifi_tx_with_retry()` retries up to `CONFIG_ESP_HOSTED_CP_WIFI_TX_RETRY_LIMIT` times, 1 ms apart (default 16). Then Wi-Fi drops the frame. The host does not send more than the window meanwhile, so the ring does not overflow.
+- If Wi-Fi TX is full, `wifi_tx_with_retry()` keeps a station frame until Wi-Fi accepts it. A SoftAP frame is retried up to `CONFIG_ESP_HOSTED_CP_WIFI_AP_TX_RETRY_LIMIT` times, 1 ms apart (default 16), then dropped. The host does not send more than the window meanwhile, so the ring does not overflow.
 
 ### Timing budget
 

@@ -203,23 +203,20 @@ menu "CP core"
 					Size of Rx queue for packets
 		endmenu
 
-		config ESP_HOSTED_CP_WIFI_TX_RETRY_LIMIT
-			int "Host to Wi-Fi TX retry limit on buffer-full"
+		config ESP_HOSTED_CP_WIFI_AP_TX_RETRY_LIMIT
+			int "Host to Wi-Fi AP TX retry limit on buffer-full"
 			default 16
 			range 1 64
 			help
-				The number of retries when the Wi-Fi TX buffer pool is full.
-				Each retry waits approximately 1 ms.
-
-				If the pool is full, the CP retries. If all retries fail, the
-				CP discards the frame. A discarded frame causes a TCP timeout
-				of approximately 1.5 s.
-
-				A larger value increases TCP throughput. A larger value also
-				holds the SDIO receive task for a maximum of N ms.
-
-				Use 16 for maximum throughput. Measured: 30 Mbit/s, from 8.
-				Use 2 for low latency. 2 is the behavior before this option.
+				Retries for a SoftAP frame when Wi-Fi is busy (TX buffer
+				pool or task queue full).
+				- Each retry waits approximately 1 ms.
+				- After the last retry, the CP drops the frame.
+				- A dropped TCP frame can cause a retransmit timeout
+				  of approximately 1.5 s.
+				- A larger value holds the CP receive task for longer.
+				Station frames do not use this limit. The CP keeps a
+				station frame until Wi-Fi accepts it.
 	endmenu
 
 	menu "Core: Debug & Misc"

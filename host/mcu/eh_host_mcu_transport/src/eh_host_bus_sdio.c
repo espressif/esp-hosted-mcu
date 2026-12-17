@@ -46,6 +46,7 @@
 
 #include "eh_host_port_err.h"
 #include "eh_host_port_dma.h"
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include "eh_host_port_power.h"
@@ -61,6 +62,7 @@
 #include "eh_host_event.h"
 #include "eh_host_port_master_config.h"
 #include "eh_host_mcu_transport_priv.h"
+#include "eh_host_tuning_priv.h"
 #include "eh_host_mcu_transport_state.h"
 #include "eh_host_transport_config.h"
 
@@ -739,15 +741,13 @@ static int sdio_tx_credit_ready(uint32_t buf_needed)
 /* ── SW_AGGR TX: pack queued frames 4B-aligned into one DMA aggregate ──
  * Mirrors the fg-v2 host tx_process: strict lane priority, ≤256 B ctrl frames
  * flush the aggregate (latency bypass), one credit charge per aggregate
- * (buf_needed = ceil(aggr_len / negotiated CP recv size)), bounded ctrl/bulk
- * credit wait + wedge detection. Runtime-selected; the per-packet body of
+ * (buf_needed = ceil(aggr_len / negotiated CP recv size)), credit wait that
+ * holds while the CP answers + wedge detection. Runtime-selected; the per-packet body of
  * sdio_write_task below stays byte-identical when not negotiated. */
 #define SDIO_AGGR_TX_LATENCY_BYPASS 256
 #define SDIO_AGGR_CREDIT_WAIT_BULK_MS 12
 #define SDIO_AGGR_CREDIT_WAIT_CTRL_MS 200
 #define SDIO_AGGR_NO_CREDIT_WEDGE     8
-
-static uint32_t  sdio_aggr_credit_timeouts = 0;
 
 /* Build one frame into the aggregate at dst; returns 4B-aligned length. */
 static uint32_t sdio_aggr_build_frame(uint8_t *dst, interface_buffer_handle_t *bh)
@@ -883,6 +883,7 @@ static void sdio_tx_aggregate_iter(void)
 	if (!aggr_len)
 		return;
 
+	uint32_t dead_rounds = 0;   /* consecutive rounds in which every credit read failed */
 	for (;;) {
 		uint32_t buf_needed = (aggr_len + cap - 1) / cap;   /* == 1 by construction */
 		int wait_ms = has_ctrl ? SDIO_AGGR_CREDIT_WAIT_CTRL_MS : SDIO_AGGR_CREDIT_WAIT_BULK_MS;
@@ -912,21 +913,18 @@ static void sdio_tx_aggregate_iter(void)
 			}
 		}
 		if (got != BUFFER_AVAILABLE) {
-			sdio_aggr_credit_timeouts++;
 #if ESP_PKT_STATS
 			pkt_stats.tx_credit_stalls++;
 #endif
-			if (has_ctrl || sdio_aggr_credit_timeouts >= SDIO_AGGR_NO_CREDIT_WEDGE)
-				ESP_LOGE(TAG, "SDIO aggr: no slave credits (%lu consecutive)%s — "
-				         "slave stalled?", (unsigned long)sdio_aggr_credit_timeouts,
-				         has_ctrl ? " [ctrl dropped]" : "");
-			if (!cp_answered && (sdio_aggr_credit_timeouts >= SDIO_AGGR_NO_CREDIT_WEDGE)) {
+			/* A CP that answers with no free buffer is draining slower than
+			 * this sender (slow Wi-Fi): wait on, these frames are accepted. */
+			dead_rounds = cp_answered ? 0 : dead_rounds + 1;
+			if (s_running && dead_rounds < SDIO_AGGR_NO_CREDIT_WEDGE)
+				continue;
+			if (s_running)
 				sdio_link_failed("TX credit read keeps failing");
-				sdio_aggr_credit_timeouts = 0;   /* next report after 8 more */
-			}
-			break;                                /* drop this aggregate */
+			break;                                /* stopping or link failed: drop */
 		}
-		sdio_aggr_credit_timeouts = 0;
 
 		SDIO_DRV_LOCK();
 		{
@@ -2373,12 +2371,23 @@ int eh_host_bus_tx(interface_buffer_handle_t *buf_handle)
     else if (buf_handle->if_type == ESP_HCI_IF)
         pkt_prio = PRIO_Q_BT;
 
+    uint32_t wait_ms = buf_handle->if_type == ESP_STA_IF ?
+                       eh_host_tuning_sta_tx_q_wait_ms(buf_handle->payload_len) :
+                       EH_HOST_PORT_WAIT_FOREVER;
+
+    if (eh_host_port_queue_send(to_slave_queue[pkt_prio], buf_handle, wait_ms) != EH_HOST_PORT_OK) {
+#if ESP_PKT_STATS
+        if (buf_handle->if_type == ESP_STA_IF)
+            pkt_stats.sta_tx_in_fail++;
+#endif
+        EH_HOST_PORT_FREE_PTR_WITH_FUNC(buf_handle->free_buf_handle,
+                                       buf_handle->priv_buffer_handle);
+        return -ENOMEM;
+    }
 #if ESP_PKT_STATS
     if (buf_handle->if_type == ESP_STA_IF)
         pkt_stats.sta_tx_in_pass++;
 #endif
-
-    eh_host_port_queue_send(to_slave_queue[pkt_prio], buf_handle, EH_HOST_PORT_WAIT_FOREVER);
     eh_host_port_sem_post(sem_to_slave_queue);
     return ESP_OK;
 }

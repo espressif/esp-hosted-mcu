@@ -46,7 +46,8 @@ int eh_host_mcu_transport_register_rx(
 /* Hand a fully-built TX handle to the bus.  Bus owns lifetime of
  * `bh->priv_buffer_handle` per the contract documented at
  * eh_host_bus_tx() (priv.h).  Returns 0 on success / queue-accepted,
- * <0 on error (bus has already freed via free_buf_handle in error path). */
+ * -ENOMEM when the TX queue is full, other <0 on error (bus has already
+ * freed via free_buf_handle in error path). */
 #include "eh_frame.h"   /* interface_buffer_handle_t */
 int eh_host_mcu_transport_tx(interface_buffer_handle_t *bh);
 

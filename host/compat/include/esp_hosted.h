@@ -30,6 +30,9 @@ extern "C" {
 #if EH_HOST_FEAT_CP_EXT_COEX_READY
 #  include "esp_hosted_cp_ext_coex.h"
 #endif
+#if EH_HOST_TRANSPORT_MCU
+#  include "esp_hosted_tuning.h"
+#endif
 
 typedef struct esp_hosted_transport_config esp_hosted_config_t;
 
