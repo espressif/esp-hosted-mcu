@@ -135,6 +135,26 @@ static void set_host_modules_log_level(void)
 	esp_log_level_set("rpc_rsp", ESP_LOG_WARN);
 	esp_log_level_set("rpc_evt", ESP_LOG_WARN);
 }
+/* Return a failed step's error instead of aborting the host (as 3.x does), so an
+ * application that restarts the transport at run time can handle the failure. */
+#define HOSTED_TRY(x) do {                                                          \
+		esp_err_t __err = (x);                                              \
+		if (__err != ESP_OK) {                                              \
+			ESP_LOGE(TAG, "%s failed: %s", #x, esp_err_to_name(__err)); \
+			return __err;                                               \
+		}                                                                   \
+	} while (0)
+
+/* As HOSTED_TRY, but go on with the next step and keep the first error. */
+#define HOSTED_TRY_GO_ON(x, first) do {                                             \
+		esp_err_t __err = (x);                                              \
+		if (__err != ESP_OK) {                                              \
+			ESP_LOGE(TAG, "%s failed: %s", #x, esp_err_to_name(__err)); \
+			if ((first) == ESP_OK)                                      \
+				(first) = __err;                                    \
+		}                                                                   \
+	} while (0)
+
 int esp_hosted_init(void)
 {
 	if (esp_hosted_init_done)
@@ -148,11 +168,11 @@ int esp_hosted_init(void)
 	if (esp_hosted_is_config_valid()) {
 		ESP_LOGW(TAG, "ESP-Hosted config valid; reuse existing config");
 	} else {
-		ESP_ERROR_CHECK(esp_hosted_set_default_config());
+		HOSTED_TRY(esp_hosted_set_default_config());
 	}
-	ESP_ERROR_CHECK(add_esp_wifi_remote_channels());
-	ESP_ERROR_CHECK(setup_transport(transport_active_cb));
-	ESP_ERROR_CHECK(rpc_init());
+	HOSTED_TRY(add_esp_wifi_remote_channels());
+	HOSTED_TRY(setup_transport(transport_active_cb));
+	HOSTED_TRY(rpc_init());
 	rpc_register_event_callbacks();
 
 	esp_hosted_init_done = 1;
@@ -161,17 +181,19 @@ int esp_hosted_init(void)
 
 int esp_hosted_deinit(void)
 {
+	esp_err_t first = ESP_OK;
+
 	ESP_LOGI(TAG, "ESP-Hosted deinit\n");
 	rpc_unregister_event_callbacks();
-	ESP_ERROR_CHECK(rpc_deinit());
-	ESP_ERROR_CHECK(remove_esp_wifi_remote_channels());
-	ESP_ERROR_CHECK(teardown_transport());
+	HOSTED_TRY_GO_ON(rpc_deinit(), first);
+	HOSTED_TRY_GO_ON(remove_esp_wifi_remote_channels(), first);
+	HOSTED_TRY_GO_ON(teardown_transport(), first);
 	esp_hosted_init_done = 0;
 	esp_hosted_transport_up = 0;
 	g_h.funcs->_h_event_post(ESP_HOSTED_EVENT,
 			ESP_HOSTED_EVENT_TRANSPORT_DOWN,
 			NULL, 0, HOSTED_BLOCK_MAX);
-	return ESP_OK;
+	return first;
 }
 
 static inline esp_err_t esp_hosted_reconfigure(void)
