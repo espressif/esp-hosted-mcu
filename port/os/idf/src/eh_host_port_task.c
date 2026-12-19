@@ -64,7 +64,20 @@ eh_host_port_err_t eh_host_port_task_create(const eh_host_port_task_create_cfg_t
                                    eh_host_port_task_t **out)
 {
     if (!cfg || !cfg->fn) return EH_HOST_PORT_ERR_INVAL;
-    if (cfg->flags & ~(uint32_t)EH_HOST_PORT_TASK_DETACHED) return EH_HOST_PORT_ERR_INVAL;
+    const uint32_t core_flags = cfg->flags & (EH_HOST_PORT_TASK_CORE0 | EH_HOST_PORT_TASK_CORE1);
+    if (cfg->flags & ~(uint32_t)(EH_HOST_PORT_TASK_DETACHED | EH_HOST_PORT_TASK_CORE0 |
+                                  EH_HOST_PORT_TASK_CORE1)) return EH_HOST_PORT_ERR_INVAL;
+    if (core_flags == (EH_HOST_PORT_TASK_CORE0 | EH_HOST_PORT_TASK_CORE1))
+        return EH_HOST_PORT_ERR_INVAL;
+    BaseType_t core = tskNO_AFFINITY;
+    if (core_flags == EH_HOST_PORT_TASK_CORE0) core = 0;
+    if (core_flags == EH_HOST_PORT_TASK_CORE1) {
+#if CONFIG_FREERTOS_UNICORE
+        return EH_HOST_PORT_ERR_INVAL;
+#else
+        core = 1;
+#endif
+    }
     int detached = (cfg->flags & EH_HOST_PORT_TASK_DETACHED) != 0;
     if (!detached && !out) return EH_HOST_PORT_ERR_INVAL;
     eh_host_port_task_t *t = calloc(1, sizeof(*t));
@@ -96,11 +109,11 @@ eh_host_port_err_t eh_host_port_task_create(const eh_host_port_task_create_cfg_t
      * MUST be torn down with vTaskDeleteWithCaps (handled in trampoline
      * and _cancel). */
     t->with_caps = 1;
-    ok = xTaskCreateWithCaps(trampoline, name, stack_bytes, t, prio, &handle,
-                             MALLOC_CAP_SPIRAM);
+    ok = xTaskCreatePinnedToCoreWithCaps(trampoline, name, stack_bytes, t, prio, &handle,
+                                         core, MALLOC_CAP_SPIRAM);
 #else
     t->with_caps = 0;
-    ok = xTaskCreate(trampoline, name, stack_bytes, t, prio, &handle);
+    ok = xTaskCreatePinnedToCore(trampoline, name, stack_bytes, t, prio, &handle, core);
 #endif
     if (ok != pdPASS) {
         /* Task never started, so `t` is still ours to free (it isn't detached-
