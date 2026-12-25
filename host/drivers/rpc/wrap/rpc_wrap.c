@@ -1918,8 +1918,8 @@ int rpc_wifi_ap_get_sta_list(wifi_sta_list_t *sta)
 			sta->sta[i].reserved = resp->u.wifi_ap_sta_list.sta[i].reserved;
 
 		}
+		sta->num = resp->u.wifi_ap_sta_list.num;
 	}
-	sta->num = resp->u.wifi_ap_sta_list.num;
 
 	return rpc_rsp_callback(resp);
 }
